@@ -6,8 +6,13 @@
 #          o motor é compilado (scons + NDK da versão) e fica em cache por versão.
 # Versão nova = rodar renpy/list_versions.sh / godot/list_versions.sh e commitar o versions.txt.
 #
+# Quando roda:
+#   push na main que mexe em plugins/           -> só os pacotes afetados (ver "Montar a matriz")
+#   push de tag v*, workflow_dispatch           -> todos (ou os de "versoes")
+#
 # Onde publica (tag):
 #   push de tag v*                              -> na própria tag
+#   push na main                                -> em v<versão do app.oal> (a mesma release do APK; criada se faltar)
 #   workflow_dispatch com tag_name              -> nessa release
 #   workflow_dispatch sem tag_name              -> na ÚLTIMA release (gh release view)
 # O index.json publicado é o da release atual MESCLADO com o que este run gerou
@@ -28,6 +33,12 @@ on:
         default: ''
   push:
     tags: ['v*']
+    branches: [main]
+    paths:
+      - 'plugins/**'
+      - '!plugins/dist/**'
+      - '!plugins/**/*.md'
+      - '.github/workflows/build-packs.yml'
 
 permissions:
   contents: write
@@ -44,8 +55,11 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       tag: ${{ steps.tag.outputs.tag }}
+      vazio: ${{ steps.m.outputs.vazio }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # para comparar com o push anterior
 
       - name: Descobrir a tag da release
         id: tag
@@ -53,10 +67,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ github.event.inputs.tag_name }}
         run: |
+          APPV="v$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' moon/src/ui/app.oal | head -1)"
           if [ "${GITHUB_REF_TYPE}" = tag ]; then TAG="$GITHUB_REF_NAME"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then TAG="$APPV"
           elif [ -n "$INPUT_TAG" ]; then TAG="$INPUT_TAG"
-          else TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          else TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)"
           fi
+          # nenhuma release ainda: v<versão do app> (criada no job de publicação)
+          if [ -z "$TAG" ]; then TAG="$APPV"; fi
           [ -n "$TAG" ] || { echo "::error::sem release para publicar"; exit 1; }
           echo "Publicando em: $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -65,7 +83,26 @@ jobs:
         id: m
         env:
           VERSOES: ${{ github.event.inputs.versoes }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          # push na main: só o que mudou desde o push anterior
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            if [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE" 2>/dev/null; then
+              CH="$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- plugins .github/workflows/build-packs.yml)"
+            else
+              CH="plugins/tools/"
+            fi
+            echo "Mudou:"; echo "$CH"
+            sel=()
+            if grep -qE '^(plugins/(common|tools)/|\.github/)' <<<"$CH"; then sel+=("html5:*" "renpy:*" "godot:*"); fi
+            grep -q '^plugins/rpgm/' <<<"$CH" && sel+=("html5:rpgm")
+            grep -q '^plugins/tyrano/' <<<"$CH" && sel+=("html5:tyrano")
+            grep -q '^plugins/renpy/' <<<"$CH" && sel+=("renpy:*")
+            grep -q '^plugins/godot/' <<<"$CH" && sel+=("godot:*")
+            VERSOES="$(IFS=,; echo "${sel[*]}")"
+            [ -n "$VERSOES" ] || VERSOES="nada:nada"
+            echo "Selecionado: $VERSOES"
+          fi
           want() { [ -z "$VERSOES" ] || [[ ",$VERSOES," == *",$1:$2,"* || ",$VERSOES," == *",$1:*,"* ]]; }
           {
             for p in rpgm tyrano; do want html5 "$p" && echo "{\"tipo\":\"html5\",\"versao\":\"$p\",\"id\":\"html5-$p\"}"; done
@@ -73,13 +110,22 @@ jobs:
             while read -r v; do [ -n "$v" ] && want godot "$v" && echo "{\"tipo\":\"godot\",\"versao\":\"$v\",\"id\":\"godot-$v\"}"; done < plugins/godot/versions.txt
             true
           } | jq -s -c '{include: .}' > matrix.json
-          [ "$(jq '.include|length' matrix.json)" -gt 0 ] || { echo "::error::nenhuma versão selecionada"; exit 1; }
+          if [ "$(jq '.include|length' matrix.json)" -eq 0 ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+              echo "Nenhum pacote afetado por este push." >> "$GITHUB_STEP_SUMMARY"
+              echo 'matrix={"include":[{"tipo":"nada","versao":"nada","id":"nada"}]}' >> "$GITHUB_OUTPUT"
+              echo "vazio=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::nenhuma versão selecionada"; exit 1
+          fi
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
           jq -r '.include[].id' matrix.json | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
 
   pack:
     name: ${{ matrix.id }}
     needs: matriz
+    if: needs.matriz.outputs.vazio != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.tipo == 'godot' && 360 || 40 }}
     strategy:
@@ -198,8 +244,12 @@ jobs:
   release:
     name: Consolidar e publicar
     needs: [matriz, pack]
-    if: ${{ !cancelled() && needs.matriz.result == 'success' }}
+    if: ${{ !cancelled() && needs.matriz.result == 'success' && needs.matriz.outputs.vazio != 'true' }}
     runs-on: ubuntu-latest
+    # uma publicacao de plugins por vez (pushes seguidos nao se atropelam no index.json)
+    concurrency:
+      group: moon-release-plugins
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.matriz.outputs.tag }}
@@ -219,7 +269,10 @@ jobs:
           mkdir -p dist; cd dist
           new=(index-*.json)
           # índice já publicado (se houver): o que este run não refez continua valendo
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern index.json --output antigo.json 2>/dev/null || echo '{"plugins":[]}' > antigo.json
+          # release nova (ainda sem index.json): herda o da última release, para não sumir nenhum pacote
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern index.json --output antigo.json 2>/dev/null \
+            || gh release download --repo "$GITHUB_REPOSITORY" --pattern index.json --output antigo.json 2>/dev/null \
+            || echo '{"plugins":[]}' > antigo.json
           jq -e '.plugins' antigo.json >/dev/null || echo '{"plugins":[]}' > antigo.json
           # os novos vêm primeiro: unique_by mantém a primeira ocorrência de cada id
           jq -s '{versao:1, nome:"Plugins do M.O.O.N", plugins:([.[]|.plugins]|add|unique_by(.id)|sort_by(.id))}' "${new[@]}" antigo.json > ../index.json

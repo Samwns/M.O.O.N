@@ -3,7 +3,7 @@
 use "app.ofs"
 
 app "M.O.O.N" "com.fixedseat.moon"
-  version "0.3.0"
+  version "0.4.0"
   icon "../../android/moon_icon.png"
   assets "../../android/assets"
   orientation any
@@ -56,6 +56,7 @@ screen biblioteca
     popup menu -> app.fechar_popup
       item title=tr("m_arquivos") icon=folder -> app.menu_arquivos
       item title=tr("m_atualizar_bib") icon=reload -> app.menu_atualizar_bib
+      item title=tr("tutorial") icon=info -> app.menu_tutorial
       item title=tr("config") icon=settings -> app.menu_config
       item title=tr("sobre") icon=info -> app.menu_sobre
   if app.pop_is(2)
@@ -98,11 +99,23 @@ screen importar
     text tr("imp_aviso")
     button.perigo tr("imp_cancelar") icon=close -> imp.cancel
   else
-    text tr("imp_texto")
-    list candidatos from imp.cands
-      item title=item.nome sub=item.sub icon=item.icone badge=item.motor badge_icon=item.icone -> app.importar_cand(item)
-      empty tr("imp_vazio")
-    button tr("imp_outra") icon=folder -> app.abrir_arquivos
+    text tr("imp_como")
+    button.primario tr("imp_outra") icon=folder -> app.abrir_arquivos
+    button tr("tutorial") icon=info -> app.abrir_tutorial
+    title tr("imp_pasta_jogos")
+    if app.tem_pasta_jogos()
+      text app.pasta_jogos_rotulo()
+      list candidatos from imp.cands
+        item title=item.nome sub=item.sub icon=item.icone badge=item.motor badge_icon=item.icone -> app.importar_cand(item)
+        empty tr("imp_vazio")
+      row
+        button tr("imp_pasta_trocar") icon=edit -> app.definir_pasta_jogos
+        button tr("imp_pasta_remover") icon=close -> app.remover_pasta_jogos
+    else
+      text tr("imp_pasta_texto")
+      button tr("imp_pasta_definir") icon=folder -> app.definir_pasta_jogos
+    toggle tr("imp_compacta") icon=resize value=app.compacta_on() -> app.set_compacta(item)
+    text tr("imp_compacta_texto")
   if app.pop_is(1)
     popup menu -> app.fechar_popup
       item title=tr("m_atualizar") icon=reload -> app.menu_importar_lista
@@ -117,13 +130,6 @@ screen detalhes
     image app.det_capa() height=220
   title app.det_nome()
   text app.det_info()
-  title tr("descricao")
-  text app.det_desc()
-  button tr("descricao_editar") icon=edit -> app.abrir_descricao
-  if app.det_tem_shots()
-    title tr("screenshots")
-    grid shots from app.shots columns=3 landscape=6
-      card title="" image=item.caminho -> app.noop
   if app.det_status()==0
     button.primario tr("jogar") icon=play -> app.jogar
     button app.modo_rotulo() icon=gamepad -> app.modo_ciclar
@@ -142,16 +148,27 @@ screen detalhes
   if app.det_status()==4
     button.primario tr("jogar") icon=play -> app.jogar_host
     button app.modo_rotulo() icon=gamepad -> app.modo_ciclar
+  title tr("descricao")
+  text app.det_desc()
+  button tr("descricao_editar") icon=edit -> app.abrir_descricao
+  if app.det_tem_shots()
+    title tr("screenshots")
+    grid shots from app.shots columns=3 landscape=6
+      card title="" image=item.caminho -> app.noop
   if app.det_patches()
     title tr("patches")
     list patches from app.patches
       item title=item.nome sub=item.sub icon=item.icone -> app.patch_toggle(item)
       empty tr("patch_nenhum")
-    if app.patch_tem_sel()
-      button.perigo tr("patch_remover") icon=trash -> app.patch_remover
-    button tr("patch_incluso") icon=download -> app.patch_incluso
-    button tr("patch_arquivo") icon=file -> app.patch_de_arquivo
-    button tr("patch_exportar") icon=save -> app.patch_exportar
+    if pim.busy
+      progress pim.label value=pim.pct
+      text tr("imp_aviso")
+      button.perigo tr("imp_cancelar") icon=close -> pim.cancel
+    else
+      if app.patch_tem_sel()
+        button.perigo tr("patch_remover") icon=trash -> app.patch_remover
+      button tr("patch_arquivo") icon=file -> app.patch_de_arquivo
+      button tr("patch_exportar") icon=save -> app.patch_exportar
   row
     button tr("renomear") icon=edit -> app.abrir_renomear
     button tr("trocar_capa") icon=image -> app.abrir_capa
@@ -278,6 +295,12 @@ screen configuracoes
     title tr("armazenamento")
     text app.storage_info()
     button tr("abrir_pasta_app") icon=folder -> app.abrir_pasta_app
+    title tr("importacao")
+    toggle tr("imp_compacta") icon=resize value=app.compacta_on() -> app.set_compacta(item)
+    text tr("imp_compacta_texto")
+    text app.pasta_jogos_cfg()
+    button tr("imp_pasta_definir") icon=folder -> app.definir_pasta_jogos
+    button tr("tutorial") icon=info -> app.abrir_tutorial
     title tr("permissoes")
     text app.perm_text()
     button tr("perm_botao") icon=shield -> app.pedir_permissao
@@ -288,6 +311,13 @@ screen configuracoes
     title tr("sobre")
     text tr("sobre_texto")
   else
+    title tr("desempenho")
+    text tr("qual_ui")
+    tabs
+      tab tr("qual_nitida") icon=eye selected=app.escala_is(100) -> app.set_escala(100)
+      tab tr("qual_equilibrada") icon=check selected=app.escala_is(75) -> app.set_escala(75)
+      tab tr("qual_rapida") icon=skip selected=app.escala_is(60) -> app.set_escala(60)
+    text tr("qual_dica")
     title tr("aparencia")
     text tr("tema")
     list temas from app.temas
@@ -354,16 +384,27 @@ screen configuracoes
 // 8 ─────────────────────────────────────────────────────────────────────
 screen arquivos
   bar arq.title()
-    button.icon "back" -> @back
+    button.icon "back" -> app.arq_voltar
     button.icon "menu" -> app.abrir_menu
-  tabs
-    tab "/sdcard" icon=storage selected=app.arq_root_is(0) -> app.arq_root(0)
-    tab "Download" icon=download selected=app.arq_root_is(1) -> app.arq_root(1)
-    tab "M.O.O.N" icon=moon selected=app.arq_root_is(2) -> app.arq_root(2)
+  if app.tem_pasta_jogos()
+    tabs
+      tab "/sdcard" icon=storage selected=app.arq_root_is(0) -> app.arq_root(0)
+      tab tr("arq_jogos") icon=gamepad selected=app.arq_root_is(3) -> app.arq_root(3)
+      tab "Download" icon=download selected=app.arq_root_is(1) -> app.arq_root(1)
+      tab "M.O.O.N" icon=moon selected=app.arq_root_is(2) -> app.arq_root(2)
+  else
+    tabs
+      tab "/sdcard" icon=storage selected=app.arq_root_is(0) -> app.arq_root(0)
+      tab "Download" icon=download selected=app.arq_root_is(1) -> app.arq_root(1)
+      tab "M.O.O.N" icon=moon selected=app.arq_root_is(2) -> app.arq_root(2)
   text arq.here_label
   text arq.info()
   if app.arq_pode_importar()
     button.primario tr("arq_importar_aqui") icon=import -> app.arq_importar
+  if arq.mode==3
+    button.primario tr("arq_usar_pasta") icon=check -> app.arq_usar_pasta
+  if app.arq_pode_patch()
+    button.primario tr("arq_patch_aqui") icon=import -> app.arq_patch_aqui
   button tr("arq_medir") icon=resize -> arq.measure
   list entradas from arq.entries
     item title=item.nome sub=item.info icon=item.icone -> app.arq_abrir(item)
@@ -380,7 +421,6 @@ screen player
     fab.ctrl.icon "menu" corner=top_right -> app.pj_abrir
     if !app.pj_gamepad()
       portrait
-        fab.ctrl.icon "hamburger" corner=bottom_row -> app.pausa
         fab.ctrl.icon "save" corner=bottom_row -> player.quick_save
         fab.ctrl.icon "load" corner=bottom_row -> app.quick_load
         fab.ctrl.icon player.icon_auto() corner=bottom_row -> player.toggle_auto
@@ -389,7 +429,6 @@ screen player
         fab.ctrl.icon "eye_off" corner=top_right -> player.toggle_hide
         fab.ctrl.icon player.orient_icon() corner=top_right -> player.toggle_orientation
       landscape
-        fab.ctrl.icon "hamburger" corner=left_column -> app.pausa
         fab.ctrl.icon "save" corner=left_column -> player.quick_save
         fab.ctrl.icon "load" corner=left_column -> app.quick_load
         fab.ctrl.icon "eye_off" corner=left_column -> player.toggle_hide
@@ -402,6 +441,7 @@ screen player
       diamond.ctrl look=cfg.pad_style corner=app.diamond_corner() -> app.pad(item)
   if app.pop_is(11)
     popup sheet title=app.pop_titulo() -> app.fechar_popup
+      item title=tr("modo_voltar") icon=back show=app.pj_ver_voltar() -> app.pj_voltar
       item title=tr("salvar") icon=save show=app.pj_ver(0) -> app.pj_salvar
       item title=tr("carregar") icon=load show=app.pj_ver(0) -> app.pj_carregar
       item title=tr("auto") icon=auto show=app.pj_ver(0) -> app.pj_auto
@@ -411,8 +451,10 @@ screen player
       item title=tr("orientacao") icon=resize show=app.pj_ver(1) -> app.pj_orient
       item title=tr("modo_p_gamepad") icon=gamepad show=app.pj_ver(1)&&!app.pj_gamepad() -> app.pj_trocar
       item title=tr("modo_p_novel") icon=bookmark show=app.pj_ver(1)&&app.pj_gamepad() -> app.pj_trocar
-      item title=tr("config") icon=settings show=app.pj_ver(1) -> app.pj_cfg
+      item title=tr("config") icon=settings show=app.pj_ver(2) -> app.pj_cfg
       item title=tr("sair_bib") icon=home show=app.pj_ver(1) -> app.pj_sair
+      item title=app.pj_patch_rotulo() icon=globe show=app.pj_ver(2)&&app.pj_tem_patch() -> app.pj_patch
+      item title=app.pj_jp_rotulo() icon=globe show=app.pj_ver(2)&&player.has_jp() -> app.pj_jp
       item title=tr("modo_mais") icon=forward show=app.pj_ver_mais() -> app.pj_mais
 
 // 10 ────────────────────────────────────────────────────────────────────
@@ -426,7 +468,7 @@ screen pausa
     item title=tr("backlog") icon=backlog -> app.abrir_backlog
     item title=tr("config") icon=settings -> app.abrir_config
     item title=tr("sair_bib") icon=home -> app.sair_jogo
-  toggle tr("patch_ptbr") icon=globe value=app.patch_on() -> app.set_patch(item)
+  toggle tr("patch") icon=globe value=app.patch_on() -> app.set_patch(item)
   if player.has_jp()
     toggle tr("texto_jp") icon=globe value=player.jp_on() -> player.set_jp(item)
   slider tr("vol_musica") icon=volume value=cfg.vol_bgm min=0 max=100 -> app.set_bgm(item)
@@ -564,3 +606,36 @@ screen descricao
   text tr("descricao")
   field tr("descricao") value=app.desc_show() icon=edit -> app.desc_campo
   keyboard -> app.desc_tecla(item)
+
+// 21 ────────────────────────────────────────────────────────────────────
+screen boasvindas
+  bar "" logo=moon
+  title tr("bv_titulo")
+  text tr("bv_texto")
+  if !app.perm()
+    title tr("perm_titulo")
+    text tr("bv_perm")
+    button.primario tr("perm_botao") icon=shield -> app.pedir_permissao
+  else
+    text tr("bv_perm_ok")
+  button tr("bv_tutorial") icon=info -> app.abrir_tutorial
+  button.primario tr("bv_comecar") icon=play -> app.bv_comecar
+
+// 22 ────────────────────────────────────────────────────────────────────
+screen tutorial
+  bar tr("tutorial")
+    button.icon "back" -> @back
+  title tr("tut_1t")
+  text tr("tut_1")
+  title tr("tut_2t")
+  text tr("tut_2")
+  title tr("tut_3t")
+  text tr("tut_3")
+  title tr("tut_4t")
+  text tr("tut_4")
+  title tr("tut_5t")
+  text tr("tut_5")
+  if app.perm()
+    button.primario tr("tut_ir") icon=folder -> app.tut_ir
+  else
+    button.primario tr("perm_botao") icon=shield -> app.pedir_permissao

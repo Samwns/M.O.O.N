@@ -1,0 +1,236 @@
+// M.O.O.N — leitor de instaladores Inno Setup (5.1.5+ e 6.x), so o necessario
+// para tirar arquivos de dentro de um .exe sem executa-lo.
+//
+//   if (inno.open("/sdcard/Download/Patch.exe", "/tmp/dir")) {
+//       inno.count()                  // entradas de dados (um arquivo cada)
+//       inno.size(i)                  // tamanho original
+//       inno.begin(i, "/destino")     // descomprime em passos com lz.step_ms
+//   }
+//
+// Formato: a tabela do loader ("rDlPtS\xCD\xE6\xD7\x7B\x0B\x2A") da onde
+// comecam o cabecalho (Offset0) e os dados (Offset1). Depois do ID de 64 bytes
+// do cabecalho vem uma area que muda entre versoes; o primeiro bloco e achado
+// pelo CRC32 do seu proprio cabecalho (tamanho + flag). O 2o bloco tem as
+// entradas de dados (registros de tamanho fixo). Cada arquivo e um pedaco
+// "zlb\x1a" + LZMA2 (1 byte de propriedade) ou LZMA1 (5 bytes); o tamanho
+// comprimido da entrada nao conta os 4 bytes da assinatura.
+// Nomes de arquivo nao sao lidos (ficariam no 1o bloco, cujo layout muda a cada
+// versao): quem usa identifica os arquivos pelo conteudo.
+
+attach {F:bytes.ofs}
+attach {F:lzma.ofs}
+attach {sha256}
+
+namespace inno {
+    forge error: obsidian = ""
+    forge version: obsidian = ""
+    forge _path: obsidian = ""
+    forge _data_off: stone = 0
+    forge _wide: bool = true            // tabela v2 (Inno 6.5+): campos de 64 bits
+    forge e_start: Array<stone> = []    // deslocamento do pedaco (absoluto no arquivo)
+    forge e_sub: Array<stone> = []
+    forge e_size: Array<stone> = []
+    forge e_csize: Array<stone> = []
+
+    vein _u64(b: stone, i: stone) -> stone {
+        return bx.u32(b, i) | (bx.u32(b, i + 4) << 32)
+    }
+
+    vein _fail(msg: obsidian) -> bool {
+        error = msg
+        return false
+    }
+
+    // procura o ID da tabela do loader nos primeiros 16 MB
+    vein _find_table(path: obsidian) -> stone {
+        forge cap = 4194304
+        forge off = 0
+        while (off < 16777216) {
+            forge b = bx.read_at(path, off, cap + 16)
+            forge n = bx.last_len
+            if (b == 0 || n < 12) {
+                bx.free(b)
+                return -1
+            }
+            forge i = 0
+            while (i + 12 <= n) {
+                if (bx.gb(b, i) == 114 && bx.gb(b, i + 1) == 68 && bx.gb(b, i + 2) == 108 && bx.gb(b, i + 3) == 80
+                    && bx.gb(b, i + 4) == 116 && bx.gb(b, i + 5) == 83 && bx.gb(b, i + 6) == 205 && bx.gb(b, i + 7) == 230
+                    && bx.gb(b, i + 8) == 215 && bx.gb(b, i + 9) == 123 && bx.gb(b, i + 10) == 11 && bx.gb(b, i + 11) == 42) {
+                    bx.free(b)
+                    return off + i
+                }
+                i++
+            }
+            bx.free(b)
+            if (n < cap) { return -1 }
+            off = off + cap
+        }
+        return -1
+    }
+
+    vein open(path: obsidian, tmp_dir: obsidian) -> bool {
+        error = ""
+        e_start = []
+        e_sub = []
+        e_size = []
+        e_csize = []
+        _path = path
+        forge t = _find_table(path)
+        if (t < 0) { return _fail("não é um instalador Inno Setup") }
+        forge tb = bx.read_at(path, t, 64)
+        forge tver = bx.u32(tb, 12)
+        forge hdr_off = 0
+        if (tver >= 2) {
+            // ID, versao, TotalSize u64, OffsetEXE u64, UncompSizeEXE u32, CRCEXE u32, Offset0 u64, Offset1 u64
+            _wide = true
+            hdr_off = _u64(tb, 40)
+            _data_off = _u64(tb, 48)
+        } else {
+            // ID, versao, TotalSize, OffsetEXE, UncompSizeEXE, CRCEXE, Offset0, Offset1 (u32)
+            _wide = false
+            hdr_off = bx.u32(tb, 32)
+            _data_off = bx.u32(tb, 36)
+        }
+        bx.free(tb)
+        forge hb = bx.read_at(path, hdr_off, 64 + 512)
+        if (bx.last_len < 128) {
+            bx.free(hb)
+            return _fail("cabeçalho do instalador ausente")
+        }
+        forge id = tx.from_bytes(hb, 64)
+        if (!tx.starts(id, "Inno Setup Setup Data (")) {
+            bx.free(hb)
+            return _fail("cabeçalho do instalador desconhecido")
+        }
+        version = id
+        // 1o bloco: o CRC32 cobre StoredSize + flag (u64 nas versoes novas, u32 nas antigas)
+        forge b1 = -1
+        forge szw = 8
+        forge k = 0
+        while (k < 400 && b1 < 0) {
+            forge c = bx.u32(hb, 64 + k)
+            if (c != 0) {
+                if (sha256.crc32_update(0, hb + 64 + k + 4, 9) == c) {
+                    b1 = k
+                    szw = 8
+                } else if (sha256.crc32_update(0, hb + 64 + k + 4, 5) == c) {
+                    b1 = k
+                    szw = 4
+                }
+            }
+            k++
+        }
+        if (b1 < 0) {
+            bx.free(hb)
+            return _fail("bloco do cabeçalho não encontrado")
+        }
+        forge p1 = hdr_off + 64 + b1
+        forge st1 = bx.u32(hb, 64 + b1 + 4)
+        if (szw == 8) { st1 = _u64(hb, 64 + b1 + 4) }
+        bx.free(hb)
+        // 2o bloco logo depois do 1o
+        forge p2 = p1 + 4 + szw + 1 + st1
+        forge h2 = bx.read_at(path, p2, 16)
+        forge st2 = bx.u32(h2, 4)
+        if (szw == 8) { st2 = _u64(h2, 4) }
+        forge comp2 = bx.gb(h2, 4 + szw)
+        bx.free(h2)
+        if (st2 <= 0 || st2 > 67108864) { return _fail("bloco de dados inválido") }
+        if (comp2 == 0) { return _fail("bloco sem compressão não suportado") }
+        // tira os CRC de cada 4 KB e descomprime (LZMA1, termina no marcador)
+        forge raw = bx.read_at(path, p2 + 4 + szw + 1, st2)
+        if (bx.last_len != st2) {
+            bx.free(raw)
+            return _fail("instalador cortado")
+        }
+        forge flat = bx.alloc(st2)
+        forge fl = 0
+        forge q = 0
+        while (q < st2) {
+            forge n = st2 - q - 4
+            if (n > 4096) { n = 4096 }
+            if (n <= 0) { break }
+            bx.copy(flat + fl, raw + q + 4, n)
+            fl = fl + n
+            q = q + 4 + n
+        }
+        bx.free(raw)
+        bx.mkdir_p(tmp_dir)
+        forge zf = tmp_dir + "/inno_data.lzma"
+        forge of = tmp_dir + "/inno_data.bin"
+        bx.write_file(zf, flat, fl)
+        bx.free(flat)
+        if (!lz.begin1(zf, 0, fl, of, -1)) { return _fail("dados: " + lz.error) }
+        forge r = 0
+        while (r == 0) { r = lz.step(1048576) }
+        bx.delete(zf)
+        if (r < 0) { return _fail("dados: " + lz.error) }
+        forge d = bx.read_file(of)
+        forge dl = bx.last_len
+        bx.delete(of)
+        // registro: FirstSlice, LastSlice, StartOffset, ChunkSuboffset, OriginalSize,
+        // ChunkCompressedSize, hash, ... (o tamanho depende da versao)
+        forge rec = 0
+        if (_wide) {
+            if (dl % 89 == 0) { rec = 89 }
+        } else {
+            if (dl % 74 == 0) { rec = 74 }      // 6.0-6.4: u32 StartOffset, sha1/sha256 menores
+        }
+        if (rec == 0) {
+            bx.free(d)
+            return _fail("entradas de dados com tamanho inesperado (" + tx.num(dl) + ")")
+        }
+        forge i = 0
+        while (i + rec <= dl) {
+            if (_wide) {
+                ofs_array_push(e_start, _data_off + _u64(d, i + 8))
+                ofs_array_push(e_sub, _u64(d, i + 16))
+                ofs_array_push(e_size, _u64(d, i + 24))
+                ofs_array_push(e_csize, _u64(d, i + 32))
+            } else {
+                ofs_array_push(e_start, _data_off + bx.u32(d, i + 8))
+                ofs_array_push(e_sub, _u64(d, i + 12))
+                ofs_array_push(e_size, _u64(d, i + 20))
+                ofs_array_push(e_csize, _u64(d, i + 28))
+            }
+            i = i + rec
+        }
+        bx.free(d)
+        return ofs_array_len(e_start) > 0
+    }
+
+    vein count() -> stone { return ofs_array_len(e_start) }
+    vein size(i: stone) -> stone { return ofs_array_get(e_size, i) }
+
+    // Comeca a descomprimir a entrada i para dest (depois: lz.step_ms ate != 0).
+    vein begin(i: stone, dest: obsidian) -> bool {
+        error = ""
+        if (i < 0 || i >= count()) { return _fail("entrada inválida") }
+        if (ofs_array_get(e_sub, i) != 0) { return _fail("pedaço sólido não suportado") }
+        forge st: stone = ofs_array_get(e_start, i)
+        forge cs: stone = ofs_array_get(e_csize, i)
+        forge h = bx.read_at(_path, st, 16)
+        if (bx.last_len < 10 || bx.gb(h, 0) != 122 || bx.gb(h, 1) != 108 || bx.gb(h, 2) != 98 || bx.gb(h, 3) != 26) {
+            bx.free(h)
+            return _fail("pedaço sem assinatura zlb")
+        }
+        forge pr = bx.gb(h, 4)
+        bx.free(h)
+        if (pr <= 40) {
+            if (!lz.begin2(_path, st + 5, cs - 1, pr, dest, size(i))) { return _fail(lz.error) }
+        } else {
+            if (!lz.begin1(_path, st + 4, cs, dest, size(i))) { return _fail(lz.error) }
+        }
+        return true
+    }
+
+    // Descomprime a entrada i inteira de uma vez (para arquivos pequenos).
+    vein extract_now(i: stone, dest: obsidian) -> bool {
+        if (!begin(i, dest)) { return false }
+        forge r = 0
+        while (r == 0) { r = lz.step(1048576) }
+        if (r < 0) { return _fail(lz.error) }
+        return true
+    }
+}

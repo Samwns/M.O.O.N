@@ -4,6 +4,7 @@
 attach {F:cfg.ofs}
 attach {F:../drivers/godot_detect.ofs}
 attach {F:../drivers/arte_auto.ofs}
+attach {F:../drivers/tactics_moon.ofs}
 
 extern vein stat(path: obsidian, buf: *stone) -> stone
 extern vein statfs(path: obsidian, buf: *stone) -> stone
@@ -183,14 +184,14 @@ namespace lib {
         d_cover = ""
         _split_name(tx.file_name(dir))
         d_exe = _has_ext(dir, "exe")
-        if (bx.exists(dir + "/moon_eng.lst") && bx.exists(dir + "/moon_eng")) {
+        if (tx.len(tm.main_pack(dir)) > 0) {
             d_engine = "tactics_moon"
             d_name = "MOON."
             d_engver = "Tactics 1997"
             d_company = "Tactics / Nexton"
             d_ver = "EN"
             if (bx.exists(dir + "/moon_jp.lst")) { d_ver = "EN + JP" }
-            if (bx.exists(dir + "/MOON_eng.EXE")) { d_exe = "MOON_eng.EXE" }
+            if (bx.exists(dir + "/MOON_eng.EXE")) { d_exe = "MOON_eng.EXE" } else if (bx.exists(dir + "/MOON.EXE")) { d_exe = "MOON.EXE" }
             return d_engine
         }
         if (bx.is_dir(dir + "/renpy") && bx.is_dir(dir + "/game") && _game_has_scripts(dir + "/game")) {
@@ -378,7 +379,7 @@ namespace lib {
         if (tx.eq(e, "unity")) { return "unity" }
         if (tx.eq(e, "rpgm")) { return "rpgm" }
         if (tx.eq(e, "tyrano")) { return "tyrano" }
-        if (tx.eq(e, "godot")) { return "plugins" }
+        if (tx.eq(e, "godot")) { return "godot" }
         if (tx.eq(e, "windows")) { return "windows" }
         return "unknown"
     }

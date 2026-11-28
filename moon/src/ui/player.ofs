@@ -141,7 +141,7 @@ namespace player {
     // caminho do PNG (patch de imagem tem prioridade); "" se nao houver
     vein image_path(name: obsidian, sprite: bool) -> obsidian {
         forge key = tx.upper(name)
-        forge ov = patch.image_override(key + ".png")
+        forge ov = patch.image_override_kind(key + ".png", sprite)
         if (tx.len(ov) > 0) { return ov }
         if (sprite) {
             forge si = hashmap.get(spr_names, cfg._h(key), -1)
@@ -217,6 +217,8 @@ namespace player {
         forge p = image_path(name, true)
         if (tx.len(p) == 0) { return }
         forge m = json.get(manifest, "sprites/" + tx.upper(name))
+        forge pm = patch.manifest()
+        if (pm >= 0 && tx.starts(p, patch._patch_dir + "/")) { m = json.get(pm, "sprites/" + tx.upper(name)) }
         forge x = 0
         forge y = 0
         if (m >= 0 && tx.ends(p, "/sprites/" + tx.file_name(p))) {
@@ -302,12 +304,17 @@ namespace player {
         patch.ensure_loaded(game_id)
         if (!imp.sjis_ok) { imp.sjis_ok = tm.load_sjis(imp.sjis_path) }
         if (!imp.sjis_ok) { return false }
-        // audio direto dos pacotes originais (sem copiar 1,5 GB)
+        // audio: pacote compacto do app (importacao nova); senao, os pacotes da pasta original
         apk = []
-        forge p0 = tm.pack_open(source + "/ps0")
-        if (p0 >= 0) { ofs_array_push(apk, p0) }
-        forge p1 = tm.pack_open(source + "/ps1")
-        if (p1 >= 0) { ofs_array_push(apk, p1) }
+        forge pa = tm.pack_open(data + "/audio")
+        if (pa >= 0) {
+            ofs_array_push(apk, pa)
+        } else {
+            forge p1 = tm.pack_open(source + "/ps1")
+            if (p1 >= 0) { ofs_array_push(apk, p1) }
+            forge p0 = tm.pack_open(source + "/ps0")
+            if (p0 >= 0) { ofs_array_push(apk, p0) }
+        }
         audio.open()
         apply_volumes()
         vm.ext = true
@@ -807,6 +814,8 @@ namespace player {
             if (fa < 0) { fa = 0 }
         }
         forge yy = 0
+        forge prev_sy = -1
+        forge prev_row = 0
         while (yy < h) {
             forge ty = y + yy
             if (ty >= 0 && ty < cv.height) {
@@ -814,6 +823,14 @@ namespace player {
                 forge srow = sy * CW
                 forge drow = ty * cv.width + x
                 forge xx = 0
+                if (sy == prev_sy) {
+                    // mesma linha de origem da linha anterior (a cena e ampliada): copia
+                    bx.copy((cv.buffer as stone) + drow * 8, (cv.buffer as stone) + prev_row * 8, w * 8)
+                    yy++
+                    continue
+                }
+                prev_sy = sy
+                prev_row = drow
                 if (fa < 0) {
                     while (xx < w) {
                         _wr(cv.buffer, drow + xx, _rd(scene, srow + _rd(_xmap, xx)))
@@ -894,6 +911,7 @@ namespace player {
 
     // O jogo ocupa a tela toda (escala 4:3 com letterbox preto); texto,
     // escolhas e botoes sao camadas por cima, nunca empurram a imagem.
+    forge _bars_key: stone = -1
     vein paint(x: stone, y: stone, w: stone, h: stone) -> void {
         forge cv = oal.cv()
         if (dirty_scene && vid < 0) { compose() }
@@ -909,10 +927,16 @@ namespace player {
         st_y = sy
         st_w = sw
         st_h = sh
-        _fill(cv, x, y, w, sy - y, 0)
-        _fill(cv, x, sy + sh, w, y + h - sy - sh, 0)
-        _fill(cv, x, sy, sx - x, sh, 0)
-        _fill(cv, sx + sw, sy, x + w - sx - sw, sh, 0)
+        // faixas pretas: no video, so quando a geometria muda (nada mais desenha nelas)
+        forge key = ((x * 4099 + y) * 4099 + w) * 4099 + h
+        if (vid < 0 || key != _bars_key) {
+            _fill(cv, x, y, w, sy - y, 0)
+            _fill(cv, x, sy + sh, w, y + h - sy - sh, 0)
+            _fill(cv, x, sy, sx - x, sh, 0)
+            _fill(cv, sx + sw, sy, x + w - sx - sw, sh, 0)
+        }
+        _bars_key = -1
+        if (vid >= 0) { _bars_key = key }
         _draw_stage(cv, sx, sy, sw, sh)
         if (vid >= 0) { return }
         ch_x = []
@@ -1153,9 +1177,47 @@ namespace player {
     // ── idioma do texto (EN + patch ou JP) ───────────────────────────────
     vein has_jp() -> bool { return bx.exists(data + "/scripts_jp/INIT.json") }
 
+    // JP > patch com scripts proprios > EN
     vein _scripts_dir(jp: bool) -> obsidian {
         if (jp) { return data + "/scripts_jp" }
+        forge pd = patch.scripts_dir()
+        if (tx.len(pd) > 0 && bx.exists(pd + "/INIT.json")) { return pd }
         return data + "/scripts"
+    }
+
+    // id do patch ativo se ele troca os scripts; "" se nao
+    vein script_patch() -> obsidian {
+        if (tx.len(patch.scripts_dir()) == 0) { return "" }
+        return patch.active_id(game_id)
+    }
+
+    // Recomeca na tela de titulo com outro conjunto de scripts (idioma ou patch).
+    vein _restart_title() -> void {
+        video_stop()
+        _forget_scripts()
+        vm.init(_scripts_dir(lang_jp))
+        vm.load_script("INIT", 0)
+        speaker = ""
+        line = ""
+        options = []
+        waiting = W_NONE
+        skip_mode = false
+        auto_mode = false
+        shown_bg = "-"
+        dirty_scene = true
+        cont()
+    }
+
+    // Depois de ligar/desligar um patch no meio do jogo: se a pasta de scripts
+    // mudou, recomeca no titulo; senao so redesenha a fala (patch de textos).
+    vein patch_changed() -> void {
+        if (!active) { return }
+        dirty_scene = true
+        if (!tx.eq(_scripts_dir(lang_jp), vm.scripts_dir)) {
+            _restart_title()
+            return
+        }
+        if (waiting == W_SAY) { show_line(cur_ins) }
     }
 
     // Os scripts EN e JP tem os mesmos nomes (INIT, DAY01...): ao trocar o
@@ -1176,20 +1238,8 @@ namespace player {
         cfg.save()
         if (!active || on == lang_jp) { return }
         if (on && !has_jp()) { return }
-        video_stop()
         lang_jp = on
-        _forget_scripts()
-        vm.init(_scripts_dir(on))
-        vm.load_script("INIT", 0)
-        speaker = ""
-        line = ""
-        options = []
-        waiting = W_NONE
-        skip_mode = false
-        auto_mode = false
-        shown_bg = "-"
-        dirty_scene = true
-        cont()
+        _restart_title()
     }
 
     vein jp_on() -> bool { return lang_jp }
@@ -1200,23 +1250,39 @@ namespace player {
     }
 
     // ── video de abertura ────────────────────────────────────────────────
-    // O MOON. traz cada video duas vezes: snd/NOME.avi (Xvid/MPEG-4, sem
-    // decodificador em OFS) e snd/NOME_jp.avi (Microsoft Video 1 + PCM),
-    // com as mesmas imagens. Usa o primeiro que der para decodificar.
+    // O MOON. traz cada video duas vezes: snd/NOME.avi (Xvid/MPEG-4 ASP) e
+    // snd/NOME_jp.avi (Microsoft Video 1 + PCM), com as mesmas imagens; o patch
+    // PT-BR traz o seu NOME.avi (Xvid + PCM) com as legendas traduzidas.
+    // Ordem: video do patch ativo, copia dentro do app, pasta original. Entre os
+    // que decodificam, prefere audio PCM (o op.avi original tem MP3, que o player nao toca).
     vein _video_open(file: obsidian) -> stone {
-        forge base = source + "/snd/" + tx.lower(file)
-        forge v = avi.open(base + ".avi")
-        if (v >= 0 && avi.supported(v)) { return v }
-        if (v >= 0) { avi.close(v) }
-        v = avi.open(base + "_jp.avi")
-        if (v >= 0 && avi.supported(v)) { return v }
-        if (v >= 0) {
-            oal.log("moon: video sem decodificador " + file + " (" + avi.codec(v) + ")")
-            avi.close(v)
-        } else {
-            oal.log("moon: video faltando " + file)
+        forge nm = tx.lower(file)
+        forge cands: Array<obsidian> = []
+        forge pv = patch.video_dir()
+        if (tx.len(pv) > 0 && !lang_jp) { ofs_array_push(cands, pv + "/" + nm + ".avi") }
+        ofs_array_push(cands, data + "/snd/" + nm + ".avi")
+        ofs_array_push(cands, data + "/snd/" + nm + "_jp.avi")
+        ofs_array_push(cands, source + "/snd/" + nm + ".avi")
+        ofs_array_push(cands, source + "/snd/" + nm + "_jp.avi")
+        forge fallback = -1
+        forge i = 0
+        while (i < ofs_array_len(cands)) {
+            forge v = avi.open(ofs_array_get(cands, i))
+            i++
+            if (v < 0) { continue }
+            if (!avi.supported(v)) {
+                oal.log("moon: video sem decodificador " + ofs_array_get(cands, i - 1) + " (" + avi.codec(v) + ")")
+                avi.close(v)
+                continue
+            }
+            if (avi.audio_format(v) == 1) {
+                if (fallback >= 0) { avi.close(fallback) }
+                return v
+            }
+            if (fallback < 0) { fallback = v } else { avi.close(v) }
         }
-        return -1
+        if (fallback < 0) { oal.log("moon: video faltando " + file) }
+        return fallback
     }
 
     vein video_start(file: obsidian) -> void {
@@ -1231,6 +1297,11 @@ namespace player {
         }
         vid = v
         vid_shown = -1
+        vid_ahead = -1
+        vid_skipped = 0
+        // video 640x480: buffer da janela pela metade (o compositor amplia) =
+        // 1/4 dos pixels para desenhar e copiar, sem perder nitidez do video
+        oal.render_scale = VIDEO_SCALE
         fade_t0 = -1
         vid_snd = false
         if (avi.audio_format(v) == 1 && avi.audio_bits(v) == 16 && avi.audio_channels(v) >= 1 && avi.audio_channels(v) <= 2) {
@@ -1254,6 +1325,7 @@ namespace player {
         if (vid < 0) { return }
         avi.close(vid)
         vid = -1
+        oal.render_scale = cfg.ui_scale
         if (vid_snd) { audio.stop(audio.CH_EXTRA) }
         vid_snd = false
         shown_bg = "-"
@@ -1262,24 +1334,59 @@ namespace player {
     }
 
     vein video_playing() -> bool { return vid >= 0 }
+    forge VIDEO_SCALE: stone = 50
+    forge vid_back: *stone = null      // 2o buffer do video (quadro decodificado adiantado)
+    forge vid_ahead: stone = -1        // quadro que esta em vid_back (-1 nenhum)
+    forge vid_skipped: stone = 0       // quadros pulados por atraso (log)
 
-    // Relogio do video = posicao do audio (sem audio, o relogio de parede).
+    // Relogio do video: o de parede (liso, vem do vsync) puxado devagar para a
+    // posicao do audio. A posicao do audio so anda a cada bloco que a thread de
+    // audio entrega (dezenas de ms), entao segui-la direto fazia o video repetir
+    // e pular quadros (os "cortes"). Diferenca grande (pausa, travada) ressincroniza.
     vein _video_tick() -> void {
         forge ms = oal.now_ms - vid_t0
-        if (vid_snd) { ms = (audio.position(audio.CH_EXTRA) * 1000) / vid_rate }
+        if (vid_snd) {
+            forge a = (audio.position(audio.CH_EXTRA) * 1000) / vid_rate
+            forge d = ms - a
+            if (d > 120 || d < -120) {
+                vid_t0 = oal.now_ms - a
+                ms = a
+            } else if (d > 15) {
+                vid_t0 = vid_t0 + 1
+            } else if (d < -15) {
+                vid_t0 = vid_t0 - 1
+            }
+        }
         forge f = (ms * 1000) / avi.us_per_frame(vid)
         forge n = avi.frames(vid)
         forge ended = f >= n || (vid_snd && !audio.playing(audio.CH_EXTRA) && ms > 500)
         if (ended) {
-            oal.log("moon: video terminou")
+            oal.log("moon: video terminou (" + tx.num(vid_skipped) + " quadros pulados)")
             video_stop()
             if (waiting == W_CLICK) { advance() }
             return
         }
         if (f != vid_shown) {
-            avi.decode(vid, f, scene)
+            if (vid_shown >= 0 && f > vid_shown + 1) { vid_skipped = vid_skipped + f - vid_shown - 1 }
+            if (vid_ahead == f) {
+                // ja decodificado num quadro ocioso: so troca os buffers
+                forge t = scene
+                scene = vid_back
+                vid_back = t
+            } else {
+                avi.decode(vid, f, scene)
+            }
+            vid_ahead = -1
             vid_shown = f
             oal.redraw()
+            return
+        }
+        // quadro ocioso (a tela roda a 60 Hz, o video a 30): adianta a
+        // decodificacao do proximo, para o quadro em que ele aparece so desenhar
+        if (vid_ahead < 0 && f + 1 < n) {
+            if (vid_back == null) { vid_back = ofs_alloc(CW * CH * 8) }
+            avi.decode(vid, f + 1, vid_back)
+            vid_ahead = f + 1
         }
     }
 
@@ -1289,6 +1396,7 @@ namespace player {
     vein state() -> stone {
         forge st = vm.get_state()
         if (lang_jp) { json.put_s(st, "lang", "ja") } else { json.put_s(st, "lang", "en") }
+        json.put_s(st, "patch", script_patch())
         json.put_s(st, "chapter", json.gs(vm.scene, "chapter", ""))
         forge bl = json.arr()
         forge n = ofs_array_len(bl_text)
@@ -1345,10 +1453,22 @@ namespace player {
     vein restore(st: stone) -> bool {
         video_stop()
         forge jp = tx.eq(json.gs(st, "lang", "en"), "ja") && has_jp()
-        if (jp != lang_jp) {
-            lang_jp = jp
+        // o save volta ao conjunto de scripts em que foi gravado (os enderecos dependem dele)
+        if (!jp) {
+            forge sp = json.gs(st, "patch", "")
+            if (!tx.eq(sp, script_patch())) {
+                if (tx.len(sp) > 0 && patch.installed(game_id, sp)) {
+                    patch.activate(game_id, sp)
+                } else if (tx.len(script_patch()) > 0) {
+                    patch.activate(game_id, "")
+                }
+            }
+        }
+        lang_jp = jp
+        forge want = _scripts_dir(jp)
+        if (!tx.eq(want, vm.scripts_dir)) {
             _forget_scripts()
-            vm.scripts_dir = _scripts_dir(jp)
+            vm.scripts_dir = want
         }
         if (!vm.set_state(st)) { return false }
         bl_speaker = []

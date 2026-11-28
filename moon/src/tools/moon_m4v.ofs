@@ -1,0 +1,69 @@
+// moon-m4v: decodifica um AVI MPEG-4 (Xvid/DivX) e grava os quadros em YUV 4:2:0 cru
+// na ordem de exibicao (teste do mpeg4v.ofs contra o ffmpeg).
+//   moon-m4v <video.avi> <saida.yuv> [quadros]
+attach {F:../core/bytes.ofs}
+attach {avi}
+
+core main() {
+    forge a = tx.args()
+    if (ofs_array_len(a) < 3) {
+        echo("uso: moon-m4v <video.avi> <saida.yuv> [quadros]")
+        return
+    }
+    forge v = avi.open(ofs_array_get(a, 1))
+    if (v < 0) {
+        echo("nao abriu: " + avi.last_error)
+        return
+    }
+    echo("codec " + avi.codec(v) + " quadros " + tx.num(avi.frames(v)) + " suportado " + tx.num(avi.supported(v) as stone))
+    if (!avi.supported(v)) {
+        echo(avi.last_error)
+        return
+    }
+    forge refs_only = ofs_array_len(a) > 4
+    forge maxf = avi.frames(v)
+    if (ofs_array_len(a) > 3) { maxf = tx.to_int(ofs_array_get(a, 3)) }
+    forge out: obsidian = ofs_array_get(a, 2)
+    bx.write_file(out, 0, 0)
+    mpeg4v.reset()
+    forge w = mpeg4v.W
+    forge h = mpeg4v.H
+    forge cw = mpeg4v.MBW * 8
+    forge ybuf = bx.alloc(w * h + (w * h) / 2)
+    forge k = 0
+    forge got = 0
+    while (k < maxf) {
+        forge rc0 = mpeg4v.ref_count
+        forge n = avi.chunk(v, k)
+        if (n > 0) {
+            if (!mpeg4v.decode_chunk(avi.chunk_ptr(), n)) { echo("erro no bloco " + tx.num(k) + ": " + mpeg4v.error) }
+        }
+        forge p = mpeg4v.take()
+        if (refs_only) {
+            while (p >= 0) { p = mpeg4v.take() }
+            if (mpeg4v.ref_count != rc0) { p = mpeg4v.ref_last }
+        }
+        while (p >= 0) {
+            forge yb = mpeg4v.plane(p, 0)
+            forge ub = mpeg4v.plane(p, 1)
+            forge vb = mpeg4v.plane(p, 2)
+            forge y = 0
+            while (y < h) {
+                bx.copy(ybuf + y * w, yb + y * mpeg4v.MBW * 16, w)
+                y++
+            }
+            forge cy = 0
+            while (cy < h / 2) {
+                bx.copy(ybuf + w * h + cy * (w / 2), ub + cy * cw, w / 2)
+                bx.copy(ybuf + w * h + (w * h) / 4 + cy * (w / 2), vb + cy * cw, w / 2)
+                cy++
+            }
+            bx.append_file(out, ybuf, w * h + (w * h) / 2)
+            got++
+            p = mpeg4v.take()
+            if (refs_only) { p = -1 }
+        }
+        k++
+    }
+    echo("blocos " + tx.num(k) + " quadros " + tx.num(got))
+}

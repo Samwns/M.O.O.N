@@ -1,0 +1,47 @@
+// moon-apack: monta o pacote de audio compacto (core/audiopack.ofs) a partir de ps1/ps0.
+//   moon-apack <pasta do jogo> <saida> [so_estes_nomes...]
+attach {F:../drivers/tactics_moon.ofs}
+attach {F:../core/audiopack.ofs}
+
+core main() {
+    forge a = tx.args()
+    if (ofs_array_len(a) < 3) {
+        echo("uso: moon-apack <jogo> <saida> [NOME.WAV...]")
+        return
+    }
+    forge src: obsidian = ofs_array_get(a, 1)
+    forge out: obsidian = ofs_array_get(a, 2)
+    tm.load_sjis("data/sjis932.bin")
+    forge pk = tm.pack_open(src + "/ps1")
+    if (pk < 0) {
+        echo("sem ps1")
+        return
+    }
+    ap.begin(out)
+    ap.recompress = true
+    forge i = 0
+    while (i < tm.pack_size(pk)) {
+        forge nm = tm.pack_name(pk, i)
+        i++
+        if (ofs_array_len(a) > 3) {
+            forge want = false
+            forge k = 3
+            while (k < ofs_array_len(a)) {
+                if (tx.eq(tx.upper(ofs_array_get(a, k)), nm)) { want = true }
+                k++
+            }
+            if (!want) { continue }
+        }
+        forge b = tm.pack_read(pk, nm)
+        forge n = bx.last_len
+        if (n > 1048576 && ap.adpcm_begin(nm, b, n)) {
+            while (!ap.adpcm_step(256)) { }
+            echo("adpcm " + nm + " " + tx.num(n))
+        } else {
+            ap.add_raw(nm, b, n)
+            bx.free(b)
+        }
+    }
+    ap.finish()
+    echo("entrada " + tx.num(ap.bytes_in) + " saida " + tx.num(ap.bytes_out) + " " + ap.error)
+}

@@ -24,6 +24,7 @@ extern vein closedir(d: *stone) -> stone
 extern vein remove(path: obsidian) -> stone
 extern vein rmdir(path: obsidian) -> stone
 extern vein strlen(s: obsidian) -> stone
+extern vein rename(from: obsidian, to: obsidian) -> stone
 
 namespace bx {
     forge last_len: stone = 0
@@ -169,6 +170,20 @@ namespace bx {
         if (n > 0) { fwrite(buf as *stone, 1, n, f) }
         fclose(f)
         return true
+    }
+
+    // Acrescenta n bytes ao fim do arquivo (cria se nao existir).
+    vein append_file(path: obsidian, buf: stone, n: stone) -> bool {
+        forge f = fopen(path, "ab")
+        if (f == null) { return false }
+        forge w = 0
+        if (n > 0) { w = fwrite(buf as *stone, 1, n, f) }
+        fclose(f)
+        return w == n
+    }
+
+    vein move(from: obsidian, to: obsidian) -> bool {
+        return rename(from, to) == 0
     }
 
     vein write_text(path: obsidian, s: obsidian) -> bool {

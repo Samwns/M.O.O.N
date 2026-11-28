@@ -1,7 +1,11 @@
 # M.O.O.N — build do APK de release (so gera arquivo; nada e publicado fora da release da tag).
 #
-# Dispara em: push de tag v* (ex.: v0.3.0) e manualmente (workflow_dispatch).
-# Saida: moon-<versao>-release.apk anexado na release da tag (so em push de tag).
+# Dispara em: push na main que mexe no app (moon/**), push de tag v* e manualmente.
+# Saida: moon-<versao>-release.apk anexado na release v<versao> (versao = "version" do
+# src/ui/app.oal). A release e criada se ainda nao existir; se existir, o APK e trocado.
+# Para lancar uma versao nova: suba o "version" no app.oal e faca push na main.
+# O stdlib do OFS vem do checkout do repositorio OFS (main), nao do .deb: mudancas no
+# stdlib (ex.: mpeg4v.ofs, canvas.ofs) precisam estar na main do OFS antes.
 #
 # Secrets do repositorio (Settings > Secrets and variables > Actions) a criar:
 #   MOON_KEYSTORE_B64  keystore de release em base64 (sem quebras de linha)
@@ -19,8 +23,17 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - 'moon/**'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
+
+# publicacoes nas releases (APK e plugins) uma de cada vez
+concurrency:
+  group: moon-release-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -120,9 +133,24 @@ jobs:
           path: |
             OFS/Moon/moon/build/android/moon-*-release.apk
 
-      - name: Anexar APK na release da tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            OFS/Moon/moon/build/android/moon-*-release.apk
+      - name: Criar/atualizar a release e anexar o APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: OFS/Moon
+        run: |
+          VERSION="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' moon/src/ui/app.oal | head -1)"
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$VERSION"; fi
+          echo "Release: $TAG (app $VERSION)"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            PREV="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "M.O.O.N $VERSION" --generate-notes
+            # a release nova vira a "latest": leva o index.json dos plugins junto (as URLs
+            # dele apontam para os .moonpack da release anterior, que continuam validos)
+            if [ -n "$PREV" ] && gh release download "$PREV" --repo "$GITHUB_REPOSITORY" -p index.json -D "$RUNNER_TEMP/idx" 2>/dev/null; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/idx/index.json"
+              echo "index.json dos plugins copiado de $PREV" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber moon/build/android/moon-*-release.apk
+          echo "APK publicado em $TAG" >> "$GITHUB_STEP_SUMMARY"

@@ -10,7 +10,7 @@ namespace arq {
     forge e_dir: Array<stone> = []
     forge e_info: Array<obsidian> = []
     forge e_icon: Array<obsidian> = []
-    forge mode: stone = 0              // 0 navegar/importar, 1 escolher patch
+    forge mode: stone = 0              // 0 navegar/importar, 1 escolher patch, 2 .moonpack, 3 escolher a pasta de jogos
     forge here_engine: obsidian = ""
     forge here_label: obsidian = ""
     forge size_text: obsidian = ""
@@ -104,7 +104,9 @@ namespace arq {
     vein info() -> obsidian {
         forge s = tx.num(entries_count()) + " " + tr("arq_itens")
         if (tx.len(size_text) > 0) { s = s + " · " + size_text }
+        if (mode == 0) { s = s + "\n" + tr("arq_escolher_jogo") }
         if (mode == 1) { s = s + "\n" + tr("arq_patch") }
+        if (mode == 3) { s = s + "\n" + tr("arq_escolher_pasta") }
         if (mode == 2) { s = s + "\n" + tr("pl_escolher_pack") }
         return s
     }

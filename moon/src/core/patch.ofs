@@ -8,6 +8,18 @@
 // }
 // Logica do script nunca muda: so title/speaker/text/options e arquivos de imagem.
 //
+// Patch com scripts proprios (tradução que muda os enderecos, ex.: o patch PT-BR
+// da Kikachan, convertido do pacote MOON_PT-BR pelo importador de patches):
+// {
+//   "meta":       {"game": "moon", "lang": "pt-BR", "name": "...", "author": "...", "version": "1.0"},
+//   "scripts":    "scripts",     // pasta com o conjunto inteiro de scripts JSON (como scripts_jp)
+//   "images_dir": "images",      // PNG que substituem os do jogo (+ sprites/ e manifest.json)
+//   "videos":     "snd",         // opcional: NOME.avi traduzidos (ex.: op.avi, start.avi)
+//   "strings":    {}
+// }
+// Com ele ativo o player le os scripts da pasta do patch; trocar de patch recomeca
+// na tela de titulo, e o save grava qual patch estava ativo.
+//
 // Pastas: <root>/<game>/<patch_id>/patch.json; o patch ativo de cada jogo fica
 // em settings.json ("active_patch": {game: id}), como no App.gd do Godot.
 // .zip ainda nao e suportado (pendencia: inflate da stdlib png.ofs serve de base).
@@ -92,7 +104,7 @@ namespace patch {
             return ""
         }
         forge p = json.load(dst + "/patch.json")
-        if (!json.is_obj(p) || !json.has(p, "strings")) {
+        if (!json.is_obj(p) || !(json.has(p, "strings") || json.has(p, "scripts"))) {
             bx.remove_tree(dst)
             error = "patch.json ausente ou sem \"strings\""
             return ""
@@ -129,6 +141,15 @@ namespace patch {
             json.put(s, "active_patch", ap)
         }
         json.put_s(ap, game_id, patch_id)
+        // lembra o ultimo patch usado, para religar o mesmo depois
+        if (tx.len(patch_id) > 0) {
+            forge lp = json.get(s, "last_patch")
+            if (!json.is_obj(lp)) {
+                lp = json.obj()
+                json.put(s, "last_patch", lp)
+            }
+            json.put_s(lp, game_id, patch_id)
+        }
         bx.mkdir_p(tx.dir_name(settings_path))
         json.save(settings_path, s, "  ")
         _loaded_id = "-"
@@ -152,6 +173,65 @@ namespace patch {
     vein use(p: stone, dir: obsidian) -> void {
         _patch = p
         _patch_dir = dir
+    }
+
+    // Pasta dos scripts do patch ativo, ou "" (patch so de textos / nenhum).
+    vein scripts_dir() -> obsidian {
+        if (_patch < 0) { return "" }
+        forge d = json.gs(_patch, "scripts", "")
+        if (tx.len(d) == 0) { return "" }
+        return _patch_dir + "/" + d
+    }
+
+    // Pasta dos videos do patch ativo (NOME.avi), ou "".
+    vein video_dir() -> obsidian {
+        if (_patch < 0) { return "" }
+        forge d = json.gs(_patch, "videos", "")
+        if (tx.len(d) == 0) { return "" }
+        return _patch_dir + "/" + d
+    }
+
+    // Manifesto das imagens do patch (sprites recortados), ou -1.
+    forge _man: stone = -1
+    forge _man_dir: obsidian = ""
+    vein manifest() -> stone {
+        if (_patch < 0) { return -1 }
+        forge d = json.gs(_patch, "images_dir", "")
+        if (tx.len(d) == 0) { return -1 }
+        if (!tx.eq(_man_dir, _patch_dir)) {
+            _man_dir = _patch_dir
+            _man = json.load(_patch_dir + "/" + d + "/manifest.json")
+            if (!json.is_obj(_man)) { _man = -1 }
+        }
+        return _man
+    }
+
+    // Meta de um patch instalado (sem ativar), ou -1.
+    vein meta_of(game_id: obsidian, patch_id: obsidian) -> stone {
+        forge p = json.load(_game_dir(game_id) + "/" + patch_id + "/patch.json")
+        if (!json.is_obj(p)) { return -1 }
+        return p
+    }
+
+    // Patch para religar: o ultimo usado (se ainda instalado), senao o mais recente.
+    vein preferred_id(game_id: obsidian) -> obsidian {
+        forge last = json.gs(json.get(_settings(), "last_patch"), game_id, "")
+        if (installed(game_id, last)) { return last }
+        forge best = ""
+        forge subs = bx.list_dir(_game_dir(game_id), 2)
+        forge i = 0
+        while (i < ofs_array_len(subs)) {
+            forge sub: obsidian = ofs_array_get(subs, i)
+            i++
+            if (!installed(game_id, sub)) { continue }
+            // ids sao "patch_<data>": o maior e o mais recente
+            if (tx.len(best) == 0 || tx.cmp(sub, best) > 0) { best = sub }
+        }
+        return best
+    }
+
+    vein installed(game_id: obsidian, patch_id: obsidian) -> bool {
+        return tx.len(patch_id) > 0 && bx.exists(_game_dir(game_id) + "/" + patch_id + "/patch.json")
     }
 
     vein active_meta() -> stone {
@@ -185,6 +265,19 @@ namespace patch {
     }
 
     // Caminho absoluto de uma imagem substituta, ou "" (chaves como "FG200.webp").
+    // sprite: procura tambem em <images_dir>/sprites (imagens recortadas com mascara).
+    vein image_override_kind(file_name: obsidian, sprite: bool) -> obsidian {
+        if (_patch < 0) { return "" }
+        forge d = json.gs(_patch, "images_dir", "")
+        if (tx.len(d) > 0) {
+            forge base = _patch_dir + "/" + d + "/"
+            // os PNG convertidos se chamam NOME.png, com NOME em maiusculas
+            if (sprite && bx.exists(base + "sprites/" + file_name)) { return base + "sprites/" + file_name }
+            if (bx.exists(base + file_name)) { return base + file_name }
+        }
+        return image_override(file_name)
+    }
+
     vein image_override(file_name: obsidian) -> obsidian {
         if (_patch < 0) { return "" }
         forge want = tx.upper(file_name)

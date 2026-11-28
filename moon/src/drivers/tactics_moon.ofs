@@ -29,8 +29,23 @@ namespace tm {
     }
 
     // ── deteccao ─────────────────────────────────────────────────────────
+    // Pacote principal do jogo (sem .lst), ou "". O nome acompanha o executavel:
+    // MOON_eng.EXE -> moon_eng (versao em ingles); MOON.EXE -> MOON (DVD Edition).
+    vein _pack_at(dir: obsidian, nm: obsidian) -> bool {
+        return bx.exists(dir + "/" + nm + ".lst") && bx.exists(dir + "/" + nm)
+    }
+    vein main_pack(dir: obsidian) -> obsidian {
+        if (_pack_at(dir, "moon_eng")) { return dir + "/moon_eng" }
+        if (_pack_at(dir, "MOON_eng")) { return dir + "/MOON_eng" }
+        if (_pack_at(dir, "MOON_ENG")) { return dir + "/MOON_ENG" }
+        if (_pack_at(dir, "MOON")) { return dir + "/MOON" }
+        if (_pack_at(dir, "moon")) { return dir + "/moon" }
+        if (_pack_at(dir, "Moon")) { return dir + "/Moon" }
+        return ""
+    }
+
     vein can_import(dir: obsidian) -> bool {
-        return bx.exists(dir + "/moon_eng.lst") || bx.exists(dir + "/moon_jp.lst")
+        return tx.len(main_pack(dir)) > 0 || bx.exists(dir + "/moon_jp.lst")
     }
 
     // ── Shift-JIS (tabela sjis932.bin: 60 leads x 189 trails, u16 LE) ────
@@ -1105,9 +1120,10 @@ namespace tm {
         json.put(rep, "ok", json.boolv(false))
         json.put_s(rep, "dst", dst_dir)
         bx.mkdir_p(dst_dir)
-        forge main = pack_open(src_dir + "/moon_eng")
+        forge main = -1
+        if (tx.len(main_pack(src_dir)) > 0) { main = pack_open(main_pack(src_dir)) }
         if (main < 0) {
-            json.put_s(rep, "error", "moon_eng/moon_eng.lst not found in " + src_dir)
+            json.put_s(rep, "error", "moon_eng(.lst) / MOON(.lst) not found in " + src_dir)
             return rep
         }
         if (scripts) {

@@ -3,6 +3,7 @@
 
 attach {F:files.ofs}
 attach {F:player.ofs}
+attach {F:patchimp.ofs}
 attach {F:webgame.ofs}
 attach {F:../host/host.ofs}
 
@@ -28,6 +29,8 @@ namespace app {
     forge S_CORES: stone = 18
     forge S_COR: stone = 19
     forge S_DESC: stone = 20
+    forge S_BV: stone = 21             // boas-vindas (1a vez)
+    forge S_TUT: stone = 22            // como importar
 
     forge files: obsidian = ""
     forge ready: bool = false
@@ -105,14 +108,9 @@ namespace app {
         }
         imp.sjis_path = sj
         imp.sjis_ok = tm.load_sjis(sj)
-        imp.roots = []
-        ofs_array_push(imp.roots, "/storage/emulated/0/Download")
-        ofs_array_push(imp.roots, files + "/import")
-        arq.roots = []
-        arq.root_names = []
-        ofs_array_push(arq.roots, "/storage/emulated/0")
-        ofs_array_push(arq.roots, "/storage/emulated/0/Download")
-        ofs_array_push(arq.roots, files)
+        imp.compact = cfg.import_compact == 1
+        oal.render_scale = cfg.ui_scale
+        _setup_roots()
         patch.init(files + "/patches", files + "/settings.json")
         lib.load(files + "/library.json", files)
         has_perm = android.is_external_storage_manager()
@@ -125,6 +123,106 @@ namespace app {
         android.set_cutout_short_edges(true)
         ready = true
         oal.log("moon: files=" + files + " perm=" + perm_text())
+        if (cfg.welcome == 0) { oal.reset_to(S_BV) }
+    }
+
+    // Onde procurar jogos: so a pasta de jogos escolhida (se houver) e files/import.
+    // Nada de pasta fixa: o jeito principal e escolher o .exe/pasta no gerenciador.
+    vein _setup_roots() -> void {
+        imp.roots = []
+        if (tem_pasta_jogos()) { ofs_array_push(imp.roots, cfg.games_dir) }
+        ofs_array_push(imp.roots, files + "/import")
+        arq.roots = []
+        arq.root_names = []
+        ofs_array_push(arq.roots, "/storage/emulated/0")
+        ofs_array_push(arq.roots, "/storage/emulated/0/Download")
+        ofs_array_push(arq.roots, files)
+        if (tem_pasta_jogos()) { ofs_array_push(arq.roots, cfg.games_dir) } else { ofs_array_push(arq.roots, "/storage/emulated/0") }
+    }
+
+    // ── boas-vindas / tutorial ───────────────────────────────────────────
+    vein bv_comecar() -> void {
+        cfg.welcome = 1
+        cfg.save()
+        oal.reset_to(S_BIB)
+    }
+    vein abrir_tutorial() -> void { oal.go(S_TUT) }
+    vein menu_tutorial() -> void {
+        pop = 0
+        abrir_tutorial()
+    }
+    vein tut_ir() -> void {
+        if (cfg.welcome == 0) {
+            cfg.welcome = 1
+            cfg.save()
+            oal.reset_to(S_BIB)     // boas-vindas e tutorial saem da pilha
+        }
+        abrir_arquivos()
+    }
+
+    // ── pasta de jogos (opcional) e importacao compacta ──────────────────
+    vein tem_pasta_jogos() -> bool { return tx.len(cfg.games_dir) > 0 }
+    vein _curto(p: obsidian) -> obsidian {
+        if (tx.starts(p, "/storage/emulated/0")) { return "/sdcard" + tx.sub(p, 19, tx.len(p) - 19) }
+        return p
+    }
+    vein pasta_jogos_rotulo() -> obsidian { return _curto(cfg.games_dir) }
+    vein pasta_jogos_cfg() -> obsidian {
+        if (tem_pasta_jogos()) { return tr("imp_pasta_jogos") + ": " + _curto(cfg.games_dir) }
+        return tr("imp_pasta_jogos") + ": —"
+    }
+    vein definir_pasta_jogos() -> void {
+        if (!has_perm) {
+            oal.toast(tr("perm_nao"))
+            return
+        }
+        arq.mode = 3
+        if (tem_pasta_jogos() && bx.is_dir(cfg.games_dir)) { arq.open(cfg.games_dir) } else { arq.open(_arq_inicio("/storage/emulated/0")) }
+        oal.go(S_ARQ)
+    }
+    vein remover_pasta_jogos() -> void {
+        cfg.games_dir = ""
+        cfg.save()
+        _setup_roots()
+        imp.scan()
+        oal.refresh()
+    }
+    vein arq_usar_pasta() -> void {
+        cfg.games_dir = tx.copy(arq.cur)
+        cfg.save()
+        _setup_roots()
+        imp.scan()
+        arq.mode = 0
+        oal.toast(tr("imp_pasta_ok"))
+        oal.back()
+    }
+    // qualidade da interface = escala do buffer de desenho (o compositor amplia)
+    vein escala_is(v: stone) -> bool { return cfg.ui_scale == v }
+    vein set_escala(v: stone) -> void {
+        cfg.ui_scale = v
+        cfg.save()
+        if (!player.video_playing()) { oal.render_scale = v }
+        oal.refresh()
+    }
+    vein compacta_on() -> bool { return cfg.import_compact == 1 }
+    vein set_compacta(on: stone) -> void {
+        cfg.import_compact = 0
+        if (on != 0) { cfg.import_compact = 1 }
+        imp.compact = cfg.import_compact == 1
+        cfg.save()
+        oal.refresh()
+    }
+
+    // pasta inicial do gerenciador: a ultima aberta (se ainda existe) ou o padrao dado
+    vein _arq_inicio(padrao: obsidian) -> obsidian {
+        if (tx.len(cfg.last_dir) > 0 && bx.is_dir(cfg.last_dir)) { return cfg.last_dir }
+        return padrao
+    }
+    vein _lembrar_pasta() -> void {
+        if (!tx.eq(cfg.last_dir, arq.cur)) {
+            cfg.last_dir = tx.copy(arq.cur)
+            cfg.save()
+        }
     }
 
     // Saves do MOON. em /sdcard/MOON/saves/moon/<jogo>/ (com permissao) ou, sem ela, em files/saves.
@@ -191,7 +289,16 @@ namespace app {
             return
         }
         if (oal.screen == S_PLAYER) {
-            pausa()
+            pj_abrir()
+            return
+        }
+        if (oal.screen == S_BV) {
+            bv_comecar()
+            return
+        }
+        // gerenciador de arquivos: voltar sobe uma pasta ate chegar numa das raizes (abas)
+        if (oal.screen == S_ARQ && _arq_pode_subir()) {
+            arq_subir()
             return
         }
         if (oal.screen == S_PAUSA) {
@@ -200,6 +307,10 @@ namespace app {
         }
         if (oal.screen == S_SAVES && sv.up()) {
             oal.refresh()
+            return
+        }
+        if (oal.screen == S_DET && pim.busy) {
+            oal.toast(tr("imp_aviso"))
             return
         }
         if (oal.screen == S_IMP && imp.busy) {
@@ -283,6 +394,16 @@ namespace app {
                 sv.ensure_library()
                 imp.scan()
                 abrir_detalhes_lib(imp.result)
+            }
+        }
+        if (pim.busy) {
+            forge pf = pim.step()
+            oal.refresh()
+            if (pf && tx.len(pim.done_id) > 0 && det >= 0) {
+                patch.activate(_ds(lib.g_id), pim.done_id)
+                _patch_forca_en()
+                _load_patches()
+                oal.toast(tr("patch_instalado"))
             }
         }
         arq.step()
@@ -798,16 +919,24 @@ namespace app {
         pj_pag = 0
         _pop(POP_PJ)
     }
+    // paisagem: 1) salvar..historico 2) esconder..sair 3) configuracoes, patch, japones
+    vein _pj_paginas() -> stone { return 3 }
+    // paisagem: "Mais" (embaixo) avanca; "Voltar" (em cima) volta uma pagina
     vein pj_mais() -> void {
-        pj_pag = 1 - pj_pag
+        if (pj_pag + 1 < _pj_paginas()) { pj_pag = pj_pag + 1 }
         oal.refresh()
     }
-    // itens visiveis: retrato mostra tudo; paisagem, metade por pagina
+    vein pj_voltar() -> void {
+        if (pj_pag > 0) { pj_pag = pj_pag - 1 }
+        oal.refresh()
+    }
+    vein pj_ver_voltar() -> bool { return oal.is_landscape() && pj_pag > 0 }
+    // itens visiveis: retrato mostra tudo; paisagem, uma pagina por vez
     vein pj_ver(grupo: stone) -> bool {
-        if (!oal.is_landscape()) { return grupo != 2 }
+        if (!oal.is_landscape()) { return true }
         return grupo == pj_pag
     }
-    vein pj_ver_mais() -> bool { return oal.is_landscape() }
+    vein pj_ver_mais() -> bool { return oal.is_landscape() && pj_pag + 1 < _pj_paginas() }
     vein pj_gamepad() -> bool { return tx.eq(player.ctrl, "gamepad") }
     vein pj_salvar() -> void {
         pop = 0
@@ -854,6 +983,31 @@ namespace app {
             ofs_array_set(lib.g_mode, player.gidx, m)
             lib.save()
         }
+        oal.refresh()
+    }
+
+    // patch e texto japones no menu ⋮ (antes ficavam na tela de pausa)
+    vein pj_tem_patch() -> bool {
+        forge m = json.mark()
+        forge n = json.count(patch.list_patches(player.game_id))
+        json.release(m)
+        return n > 0
+    }
+    vein pj_patch_rotulo() -> obsidian {
+        if (patch_on()) { return tr("patch") + ": " + tr("ligado") }
+        return tr("patch") + ": " + tr("desligado")
+    }
+    vein pj_patch() -> void {
+        pop = 0
+        if (patch_on()) { set_patch(0) } else { set_patch(1) }
+    }
+    vein pj_jp_rotulo() -> obsidian {
+        if (player.jp_on()) { return tr("texto_jp") + ": " + tr("ligado") }
+        return tr("texto_jp") + ": " + tr("desligado")
+    }
+    vein pj_jp() -> void {
+        pop = 0
+        if (player.jp_on()) { player.set_jp(0) } else { player.set_jp(1) }
         oal.refresh()
     }
 
@@ -1058,8 +1212,14 @@ namespace app {
         while (c >= 0) {
             forge id = tx.copy(json.gs(c, "id", ""))
             forge meta = json.get(c, "meta")
-            forge nm = tx.copy(json.gs(meta, "lang", "?") + " — " + json.gs(meta, "author", ""))
-            forge sub = tx.copy(tx.num(json.gi(c, "strings_count", 0)) + " textos · v" + json.gs(meta, "version", ""))
+            forge nm = tx.copy(json.gs(meta, "name", ""))
+            if (tx.len(nm) == 0) { nm = tx.copy(json.gs(meta, "lang", "?") + " — " + json.gs(meta, "author", "")) }
+            forge sub = ""
+            if (json.gi(meta, "scripts_count", 0) > 0) {
+                sub = tx.copy(json.gs(meta, "lang", "") + " · " + tx.num(json.gi(meta, "scripts_count", 0)) + " " + tr("pim_scripts") + " · " + tx.num(json.gi(meta, "images_count", 0)) + " " + tr("pim_imagens"))
+            } else {
+                sub = tx.copy(tx.num(json.gi(c, "strings_count", 0)) + " " + tr("pim_textos") + " · v" + json.gs(meta, "version", ""))
+            }
             if (tx.eq(id, act)) { sub = sub + " · " + tr("patch_ativo") }
             ofs_array_push(p_id, id)
             ofs_array_push(p_nome, nm)
@@ -1147,22 +1307,21 @@ namespace app {
         return true
     }
 
-    vein patch_incluso() -> void {
-        forge b = android.asset_read("patch_ptbr_exemplo.json")
-        if (b == null) {
-            oal.toast(tr("patch_invalido"))
-            return
-        }
-        forge tmp = files + "/patch_ptbr_exemplo.json"
-        bx.write_file(tmp, b as stone, android.asset_len)
-        patch_install_file(tmp)
-        bx.delete(tmp)
+
+    // Patch que vem como pacote do jogo (instalador .exe ou pasta com o pacote):
+    // conversao em passos; o progresso aparece nos Detalhes.
+    vein _patch_pacote(path: obsidian) -> void {
+        if (det < 0 || pim.busy) { return }
+        forge ok = pim.start(path, _ds(lib.g_id), _ds(lib.g_src), files + "/tmp", files + "/patches", save.now_unix())
+        arq.mode = 0
+        oal.back()
+        if (ok) { oal.toast(tr("pim_comecou")) }
         oal.refresh()
     }
 
     vein patch_de_arquivo() -> void {
         arq.mode = 1
-        arq.open("/storage/emulated/0/Download")
+        arq.open(_arq_inicio("/storage/emulated/0/Download"))
         oal.go(S_ARQ)
     }
 
@@ -1174,22 +1333,20 @@ namespace app {
             patch.activate(gid, "")
             oal.toast(tr("patch_off"))
         } else {
-            forge m = json.mark()
-            forge l = patch.list_patches(gid)
-            forge first = json.first(l)
-            forge pid = ""
-            if (first >= 0) { pid = tx.copy(json.gs(first, "id", "")) }
-            json.release(m)
+            forge pid = patch.preferred_id(gid)
             if (tx.len(pid) == 0) {
                 oal.toast(tr("sem_patch"))
             } else {
                 patch.activate(gid, pid)
                 oal.toast(tr("patch_on"))
-                if (player.lang_jp) { player.set_lang_jp(false) } else { _patch_forca_en() }
+                if (player.lang_jp) {
+                    player.set_lang_jp(false)
+                } else {
+                    _patch_forca_en()
+                }
             }
         }
-        player.dirty_scene = true
-        if (player.waiting == player.W_SAY) { player.show_line(player.cur_ins) }
+        player.patch_changed()
         oal.refresh()
     }
 
@@ -1456,7 +1613,7 @@ namespace app {
             return
         }
         arq.mode = 2
-        arq.open("/storage/emulated/0/Download")
+        arq.open(_arq_inicio("/storage/emulated/0/Download"))
         oal.go(S_ARQ)
     }
     // instalacao em passos: o fim chega por _plg_frame -> _plg_after_install
@@ -1853,7 +2010,7 @@ namespace app {
             return
         }
         if (oal.screen != S_PLAYER) { return }
-        if (role == 2) { pausa() }
+        if (role == 2) { pj_abrir() }
         if (role == 3) { player.toggle_hide() }
     }
     vein pad(slot: stone) -> void { pad_do(pad_role(slot)) }
@@ -1930,7 +2087,7 @@ namespace app {
             return
         }
         arq.mode = 0
-        arq.open("/storage/emulated/0/Download")
+        arq.open(_arq_inicio("/storage/emulated/0"))
         oal.go(S_ARQ)
     }
     vein arq_root(i: stone) -> void {
@@ -1938,6 +2095,15 @@ namespace app {
         oal.scroll = 0
         oal.refresh()
     }
+    vein _arq_pode_subir() -> bool {
+        forge i = 0
+        while (i < arq.roots_count()) {
+            if (tx.eq(arq.cur, arq.roots_path(i))) { return false }
+            i++
+        }
+        return tx.starts(arq.cur, "/storage/emulated/0/")
+    }
+    vein arq_voltar() -> void { voltar() }
     vein arq_root_is(i: stone) -> bool { return tx.eq(arq.cur, arq.roots_path(i)) }
     vein arq_subir() -> void {
         arq.up()
@@ -1951,31 +2117,51 @@ namespace app {
             oal.refresh()
             return
         }
+        // tocar no .exe do jogo importa a pasta dele
+        if (arq.mode == 0 && tx.eq(lib.ext_of(arq.entries_nome(i)), "exe")) {
+            if (tx.len(arq.here_engine) > 0 && !tx.eq(arq.here_engine, "windows")) {
+                arq_importar()
+            } else {
+                oal.toast(tr("arq_exe_sem_jogo"))
+            }
+            return
+        }
         if (arq.mode == 2 && tx.eq(lib.ext_of(arq.entries_nome(i)), "moonpack")) {
+            _lembrar_pasta()
             _plg_install_local(arq.full(i))
             arq.mode = 0
             oal.back()
             return
         }
         if (arq.mode == 1 && tx.eq(lib.ext_of(arq.entries_nome(i)), "json")) {
+            _lembrar_pasta()
             if (patch_install_file(arq.full(i))) {
                 arq.mode = 0
                 oal.back()
             }
             return
         }
+        if (arq.mode == 1 && pim.accepts(arq.full(i))) {
+            _patch_pacote(arq.full(i))
+            return
+        }
         oal.toast(arq.entries_nome(i) + " · " + arq.entries_info(i))
     }
     vein arq_pode_importar() -> bool { return arq.mode == 0 && tx.len(arq.here_engine) > 0 }
+    // patch: pasta com o pacote do patch (ex.: MOON_PT-BR + .lst)
+    vein arq_pode_patch() -> bool { return arq.mode == 1 && tx.len(pim.pack_in_dir(arq.cur)) > 0 }
+    vein arq_patch_aqui() -> void { _patch_pacote(arq.cur) }
     vein arq_importar() -> void {
+        _lembrar_pasta()
         imp.scan()
         imp.start(arq.cur)
         oal.replace(S_IMP)
     }
 
     // ── player ───────────────────────────────────────────────────────────
+    // o player tem um menu so (⋮); a tela "pausa" antiga nao e mais aberta
     vein pausa() -> void {
-        oal.go(S_PAUSA)
+        pj_abrir()
     }
     vein voltar_jogo() -> void {
         if (oal.screen != S_PLAYER) { oal.back() }
@@ -1991,6 +2177,7 @@ namespace app {
     vein sair_jogo() -> void {
         if (player.can_save()) { player.save_to(save.QUICK) }
         player.close()
+        oal.render_scale = cfg.ui_scale
         apply_orientation()
         oal.reset_to(S_BIB)
         if (det >= 0) { oal.go(S_DET) }

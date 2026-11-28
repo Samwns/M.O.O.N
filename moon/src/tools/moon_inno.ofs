@@ -1,0 +1,30 @@
+// moon-inno: lista e extrai as entradas de um instalador Inno Setup (teste do inno.ofs/lzma.ofs).
+//   moon-inno <setup.exe> <pasta_saida>
+attach {F:../core/inno.ofs}
+
+core main() {
+    forge a = tx.args()
+    if (ofs_array_len(a) < 3) {
+        echo("uso: moon-inno <setup.exe> <pasta>")
+        return
+    }
+    forge exe: obsidian = ofs_array_get(a, 1)
+    forge out: obsidian = ofs_array_get(a, 2)
+    if (!inno.open(exe, out)) {
+        echo("erro: " + inno.error)
+        return
+    }
+    echo(inno.version + " entradas=" + tx.num(inno.count()))
+    forge i = 0
+    while (i < inno.count()) {
+        forge dst = out + "/e" + tx.num(i) + ".bin"
+        if (!inno.begin(i, dst)) {
+            echo("  " + tx.num(i) + " erro: " + inno.error)
+        } else {
+            forge r = 0
+            while (r == 0) { r = lz.step(4194304) }
+            if (r < 0) { echo("  " + tx.num(i) + " erro: " + lz.error) } else { echo("  " + tx.num(i) + " ok " + tx.num(inno.size(i))) }
+        }
+        i++
+    }
+}
