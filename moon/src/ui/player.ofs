@@ -122,6 +122,28 @@ namespace player {
         fracture { *q = v; }
     }
 
+    // canvas da OAL: 1 pixel u32 na ordem da janela (canvas.pixel_of); a cena
+    // interna continua 0xRRGGBB em stone
+    vein _cwr(p: *stone, i: stone, px: stone) -> void {
+        fracture {
+            forge q: *u32 = fault_step(p as *u32, i)
+            *q = px as u32;
+        }
+    }
+    vein _crd(p: *stone, i: stone) -> stone {
+        fracture {
+            forge q: *u32 = fault_step(p as *u32, i)
+            forge v: u32 = *q
+            return v as stone
+        }
+    }
+    // 0xRRGGBB -> pixel do canvas (sw = canvas.rgba_order(), lido uma vez)
+    vein _enc(rgb: stone, sw: bool) -> stone {
+        forge v = rgb & 16777215
+        if (sw) { v = ((v & 255) << 16) | (v & 65280) | ((v >> 16) & 255) }
+        return 4278190080 | v
+    }
+
     // ── imagens ──────────────────────────────────────────────────────────
     vein _index_dir(dir: obsidian, files: Array<obsidian>) -> stone {
         forge m = hashmap.new(1024)
@@ -782,12 +804,13 @@ namespace player {
         if (y0 < 0) { y0 = 0 }
         if (x1 > cv.width) { x1 = cv.width }
         if (y1 > cv.height) { y1 = cv.height }
+        forge pc = canvas.pixel_of(c)
         forge yy = y0
         while (yy < y1) {
             forge row = yy * cv.width
             forge xx = x0
             while (xx < x1) {
-                _wr(cv.buffer, row + xx, c)
+                _cwr(cv.buffer, row + xx, pc)
                 xx++
             }
             yy++
@@ -813,6 +836,7 @@ namespace player {
             if (fa > 256) { fa = 256 }
             if (fa < 0) { fa = 0 }
         }
+        forge sw = canvas.rgba_order()
         forge yy = 0
         forge prev_sy = -1
         forge prev_row = 0
@@ -825,7 +849,7 @@ namespace player {
                 forge xx = 0
                 if (sy == prev_sy) {
                     // mesma linha de origem da linha anterior (a cena e ampliada): copia
-                    bx.copy((cv.buffer as stone) + drow * 8, (cv.buffer as stone) + prev_row * 8, w * 8)
+                    bx.copy((cv.buffer as stone) + drow * 4, (cv.buffer as stone) + prev_row * 4, w * 4)
                     yy++
                     continue
                 }
@@ -833,7 +857,7 @@ namespace player {
                 prev_row = drow
                 if (fa < 0) {
                     while (xx < w) {
-                        _wr(cv.buffer, drow + xx, _rd(scene, srow + _rd(_xmap, xx)))
+                        _cwr(cv.buffer, drow + xx, _enc(_rd(scene, srow + _rd(_xmap, xx)), sw))
                         xx++
                     }
                 } else {
@@ -844,7 +868,7 @@ namespace player {
                         forge r = (((a >> 16) & 255) * fa + ((b >> 16) & 255) * (256 - fa)) >> 8
                         forge g = (((a >> 8) & 255) * fa + ((b >> 8) & 255) * (256 - fa)) >> 8
                         forge bl = ((a & 255) * fa + (b & 255) * (256 - fa)) >> 8
-                        _wr(cv.buffer, drow + xx, (r << 16) | (g << 8) | bl)
+                        _cwr(cv.buffer, drow + xx, _enc((r << 16) | (g << 8) | bl, sw))
                         xx++
                     }
                 }
@@ -874,6 +898,7 @@ namespace player {
         forge cell = iw / vm.ui_icon_frames
         if (cell < 1) { return }
         forge fx = _icon_frame(oal.now_ms) * cell
+        forge sw = canvas.rgba_order()
         forge yy = 0
         while (yy < sz) {
             forge ty = y + yy
@@ -887,11 +912,11 @@ namespace player {
                         forge a = (v >> 24) & 255
                         if (a > 0) {
                             forge di = ty * cv.width + tx3
-                            forge d = _rd(cv.buffer, di)
+                            forge d = canvas.rgb_of(_crd(cv.buffer, di))
                             forge r = (((v >> 16) & 255) * a + ((d >> 16) & 255) * (255 - a)) / 255
                             forge g = (((v >> 8) & 255) * a + ((d >> 8) & 255) * (255 - a)) / 255
                             forge b = ((v & 255) * a + (d & 255) * (255 - a)) / 255
-                            _wr(cv.buffer, di, (r << 16) | (g << 8) | b)
+                            _cwr(cv.buffer, di, _enc((r << 16) | (g << 8) | b, sw))
                         }
                     }
                     xx++

@@ -64,8 +64,8 @@ core main() {
     raster.fill_circle(db, 120.0 * s, 76.0 * s, 50.0 * s, 16777215)
     forge k = 0
     while (k < n * n) {
-        forge ca = rd(da.buffer, k) & 255
-        forge cb = rd(db.buffer, k) & 255
+        forge ca = canvas.rgb_of(canvas.read_px(da.buffer, k)) & 255
+        forge cb = canvas.rgb_of(canvas.read_px(db.buffer, k)) & 255
         forge al = (ca * (255 - cb)) / 255
         if (al > 0) { canvas.blend_pixel(cv, k % n, k / n, 16767117, al) }
         k++
@@ -78,8 +78,8 @@ core main() {
     forge p = img.px(im)
     forge i = 0
     while (i < n * n) {
-        forge v = rd(cv.buffer, i)
-        forge al = rd(mask.buffer, i) & 255
+        forge v = canvas.rgb_of(canvas.read_px(cv.buffer, i))
+        forge al = canvas.rgb_of(canvas.read_px(mask.buffer, i)) & 255
         bx.pb(p, i * 4, (v >> 16) & 255)
         bx.pb(p, i * 4 + 1, (v >> 8) & 255)
         bx.pb(p, i * 4 + 2, v & 255)
