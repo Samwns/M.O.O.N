@@ -116,6 +116,17 @@ jobs:
           ofs version
           ofscc --version | head -2
 
+      # O wrapper do OFS assina primeiro com a chave de debug e a gera com a saida
+      # escondida (falhou calado no runner em 11/2026). Gerada aqui, o erro aparece.
+      - name: Keystore de debug (assinatura intermediaria do build)
+        run: |
+          mkdir -p "$HOME/.android"
+          [ -f "$HOME/.android/debug.keystore" ] || keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android | head -5
+
       - name: Build release
         working-directory: OFS/Moon/moon
         run: |
