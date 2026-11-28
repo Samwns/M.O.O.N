@@ -2,7 +2,16 @@
 
 Mudanças relevantes de cada versão. Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
-## [Não lançado]
+## [0.4.1] - 2026-11-28
+
+### Alterado
+- **Desenho mais leve:** o app passa a usar o OFS com canvas de 4 bytes por pixel já na ordem da janela (antes 8, convertidos a cada quadro). A cópia para a tela vira uma cópia de memória por linha. Medido no moto g(8) power: 4 a 8% menos CPU rolando a interface, telas idênticas pixel a pixel. O player (`player.ofs`) e o `moon_icon` escrevem no formato novo.
+- **Compilador do OFS mais novo:** variáveis dos laços em registrador (sem `stacksave` por volta), sem a barreira que impedia a vetorização no Android, e as correções dos bugs levantados pelo M.O.O.N (lista literal sem tipo em texto, chamada a função inexistente, `const` com expressão, `>>` em `u64`).
+
+### Corrigido
+- **APK do CI com o OFS antigo:** o workflow pegava o compilador do `.deb` da última release do OFS (2.0.3), mais antigo que a stdlib da `main`. Agora ofscc, runtime e stdlib vêm todos do checkout da `main` do OFS.
+
+## [0.4.0] - 2026-11-27
 
 ### Adicionado
 - **Importar pelo .exe ou pela pasta, de qualquer lugar:** o botão + abre o gerenciador de arquivos (na última pasta usada); tocar no .exe do jogo importa a pasta dele, ou "Importar esta pasta" dentro dela. Nada de pasta fixa: a Download deixou de ser varrida automaticamente. **Pasta de jogos** opcional: escolhida pelo usuário, lista os jogos dela na tela de importar. No gerenciador, voltar sobe uma pasta.

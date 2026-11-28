@@ -4,8 +4,8 @@
 # Saida: moon-<versao>-release.apk anexado na release v<versao> (versao = "version" do
 # src/ui/app.oal). A release e criada se ainda nao existir; se existir, o APK e trocado.
 # Para lancar uma versao nova: suba o "version" no app.oal e faca push na main.
-# O stdlib do OFS vem do checkout do repositorio OFS (main), nao do .deb: mudancas no
-# stdlib (ex.: mpeg4v.ofs, canvas.ofs) precisam estar na main do OFS antes.
+# Compilador (ofscc), runtime e stdlib do OFS vem todos do checkout do repositorio OFS
+# (main), nao do .deb da release: mudancas no OFS precisam estar na main dele antes.
 #
 # Secrets do repositorio (Settings > Secrets and variables > Actions) a criar:
 #   MOON_KEYSTORE_B64  keystore de release em base64 (sem quebras de linha)
@@ -99,22 +99,22 @@ jobs:
             echo "MOON_KEY_PASS=$MOON_KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Baixar e instalar OFS oficial (release do repositório)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # ofscc e runtime da main do OFS (o mesmo checkout da stdlib), como o CI do
+      # proprio OFS: antes vinham do .deb da ultima release, que pode ser mais
+      # antigo que a stdlib da main (ex.: release v2.0.4 falhou e o APK saiu com o
+      # compilador 2.0.3 e a stdlib nova). O wrapper do repo acha ofs/dist/ofscc +
+      # magma.o + stdlib sozinho.
+      - name: OFS da main (ofscc e runtime de ofs/dist)
+        working-directory: OFS/Obsidian-Fault-Script
         run: |
-          mkdir -p "$RUNNER_TEMP/ofs-deb"
-          if ! gh release download -R Samwns/Obsidian-Fault-Script -p "ofs-debian-ubuntu-x64-installer-*.deb" --dir "$RUNNER_TEMP/ofs-deb" 2>/dev/null; then
-            echo "gh download falhou; tentando via curl..."
-            DEB_URL=$(curl -sL https://api.github.com/repos/Samwns/Obsidian-Fault-Script/releases/latest | grep "browser_download_url.*debian-ubuntu.*\.deb" | cut -d '"' -f 4)
-            curl -sL "$DEB_URL" -o "$RUNNER_TEMP/ofs-deb/ofs-installer.deb"
-          fi
-          sudo dpkg -i "$RUNNER_TEMP/ofs-deb"/*.deb
-          rm -rf "$RUNNER_TEMP/ofs-deb"
-          echo "OFSCC=/usr/lib/ofs/ofscc" >> "$GITHUB_ENV"
-          echo "OFS_RUNTIME=/usr/lib/ofs/magma.o" >> "$GITHUB_ENV"
-          ofs version
-          ofscc --version | head -2
+          LLVM_IR_FLAGS=()
+          clang --version | grep -Eq 'version 14\.|clang-1400\.' && LLVM_IR_FLAGS=(-mllvm -opaque-pointers)
+          clang -Wno-override-module "${LLVM_IR_FLAGS[@]}" -c ofs/dist/magma.ll -o ofs/dist/magma.o
+          clang -Wno-override-module "${LLVM_IR_FLAGS[@]}" -Wl,--allow-multiple-definition -no-pie -rdynamic -O2 \
+            ofs/dist/ofscc.ll ofs/dist/magma.o -lm -o ofs/dist/ofscc
+          chmod +x ofs/dist/ofscc
+          bash src/packaging/linux/ofs version
+          echo "OFS main: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
       # O wrapper do OFS assina primeiro com a chave de debug e a gera com a saida
       # escondida (falhou calado no runner em 11/2026). Gerada aqui, o erro aparece.
