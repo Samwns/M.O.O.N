@@ -35,6 +35,12 @@ step() { echo "==> $*"; }
 # ofscc instalado; fica em build/tools/ofscc e e refeito quando o fonte muda.
 # ---------------------------------------------------------------------------
 ensure_ofscc() {
+  # OFS 3.0: o ofscc do proprio repo (ofs/dist, ponto fixo do mesmo commit que o
+  # runtime e a stdlib) e o preferido; so sem ele compila do fonte com o `ofs` do PATH.
+  if [ -z "${MOON_OFSCC_FONTE:-}" ] && [ -x "$OFS_REPO/ofs/dist/ofscc" ]; then
+    OFSCC="$OFS_REPO/ofs/dist/ofscc"
+    return
+  fi
   OFSCC="$BUILD/tools/ofscc"
   local src="$OFS_REPO/ofs/ofscc"
   if [ -x "$OFSCC" ] && [ -z "$(find "$src" -name '*.ofs' -newer "$OFSCC" -print -quit)" ]; then
@@ -121,7 +127,7 @@ build_android() {
 build_desktop() {
   [ -f "$HERE/src/main.ofs" ] || die "src/main.ofs ainda nao existe (Fase 1)"
   mkdir -p "$BUILD/desktop"
-  ofs build "$HERE/src/main.ofs" -o "$BUILD/desktop/moon"
+  bash "$OFS_REPO/src/packaging/linux/ofs" build "$HERE/src/main.ofs" -o "$BUILD/desktop/moon"
 }
 
 case "$TARGET" in

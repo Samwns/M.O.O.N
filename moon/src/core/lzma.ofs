@@ -17,602 +17,602 @@ attach {F:bytes.ofs}
 extern vein clock_gettime(clk: stone, ts: *stone) -> stone
 
 namespace lz {
-    forge error: obsidian = ""
-    forge out_total: stone = 0          // bytes ja produzidos
-    forge out_size: stone = -1          // esperado (-1 = desconhecido)
+    forge error: obsidian = "";
+    forge out_total: stone = 0;          // bytes ja produzidos
+    forge out_size: stone = -1;          // esperado (-1 = desconhecido)
 
     // entrada (trecho de um arquivo, lido em blocos)
-    forge _in_f: *stone = null
-    forge _in_buf: stone = 0
-    forge _in_pos: stone = 0
-    forge _in_end: stone = 0
-    forge _in_left: stone = 0           // bytes do trecho ainda nao lidos do arquivo
-    forge _in_eof: bool = false
-    forge IN_CAP: stone = 1048576
+    forge _in_f: *stone = null;
+    forge _in_buf: stone = 0;
+    forge _in_pos: stone = 0;
+    forge _in_end: stone = 0;
+    forge _in_left: stone = 0;           // bytes do trecho ainda nao lidos do arquivo
+    forge _in_eof: bool = false;
+    forge IN_CAP: stone = 1048576;
 
     // saida: janela circular + arquivo
-    forge _out_f: *stone = null
-    forge _out_path: obsidian = ""
-    forge _win: stone = 0
-    forge _win_size: stone = 0
-    forge _win_pos: stone = 0
-    forge _win_full: bool = false
-    forge _flushed: stone = 0
+    forge _out_f: *stone = null;
+    forge _out_path: obsidian = "";
+    forge _win: stone = 0;
+    forge _win_size: stone = 0;
+    forge _win_pos: stone = 0;
+    forge _win_full: bool = false;
+    forge _flushed: stone = 0;
 
     // decodificador de faixa
-    forge _range: stone = 0
-    forge _code: stone = 0
+    forge _range: stone = 0;
+    forge _code: stone = 0;
 
     // modelo
-    forge _probs: *stone = null
-    forge _lit_probs: stone = 0         // inicio das probabilidades de literais
-    forge _lc: stone = 3
-    forge _lp: stone = 0
-    forge _pb: stone = 2
-    forge _state: stone = 0
-    forge _rep0: stone = 0
-    forge _rep1: stone = 0
-    forge _rep2: stone = 0
-    forge _rep3: stone = 0
-    forge _pos: stone = 0               // posicao do modelo (zera no reinicio de estado do LZMA2)
+    forge _probs: *stone = null;
+    forge _lit_probs: stone = 0;         // inicio das probabilidades de literais
+    forge _lc: stone = 3;
+    forge _lp: stone = 0;
+    forge _pb: stone = 2;
+    forge _state: stone = 0;
+    forge _rep0: stone = 0;
+    forge _rep1: stone = 0;
+    forge _rep2: stone = 0;
+    forge _rep3: stone = 0;
+    forge _pos: stone = 0;               // posicao do modelo (zera no reinicio de estado do LZMA2)
 
     // controle
-    forge _on: bool = false
-    forge _mode: stone = 1              // 1 = LZMA1, 2 = LZMA2
-    forge _done: bool = false
-    forge _chunk_left: stone = 0        // LZMA2: bytes que faltam no pedaco atual
-    forge _chunk_lzma: bool = false     // LZMA2: pedaco atual e LZMA (senao, guardado)
-    forge _need_props: bool = true
-    forge _ts: *stone = null
+    forge _on: bool = false;
+    forge _mode: stone = 1;              // 1 = LZMA1, 2 = LZMA2
+    forge _done: bool = false;
+    forge _chunk_left: stone = 0;        // LZMA2: bytes que faltam no pedaco atual
+    forge _chunk_lzma: bool = false;     // LZMA2: pedaco atual e LZMA (senao, guardado)
+    forge _need_props: bool = true;
+    forge _ts: *stone = null;
 
     // indices no vetor de probabilidades
-    forge P_ISMATCH: stone = 0          // 192
-    forge P_ISREP: stone = 192          // 12
-    forge P_ISREPG0: stone = 204        // 12
-    forge P_ISREPG1: stone = 216        // 12
-    forge P_ISREPG2: stone = 228        // 12
-    forge P_ISREP0LONG: stone = 240     // 192
-    forge P_POSSLOT: stone = 432        // 4 * 64
-    forge P_POSDEC: stone = 688         // 115 (1 + 114)
-    forge P_ALIGN: stone = 803          // 16
-    forge P_LEN: stone = 819            // 514
-    forge P_REPLEN: stone = 1333        // 514
-    forge P_LIT: stone = 1847
+    forge P_ISMATCH: stone = 0;          // 192
+    forge P_ISREP: stone = 192;          // 12
+    forge P_ISREPG0: stone = 204;        // 12
+    forge P_ISREPG1: stone = 216;        // 12
+    forge P_ISREPG2: stone = 228;        // 12
+    forge P_ISREP0LONG: stone = 240;     // 192
+    forge P_POSSLOT: stone = 432;        // 4 * 64
+    forge P_POSDEC: stone = 688;         // 115 (1 + 114)
+    forge P_ALIGN: stone = 803;          // 16
+    forge P_LEN: stone = 819;            // 514
+    forge P_REPLEN: stone = 1333;        // 514
+    forge P_LIT: stone = 1847;
 
     // ── utilidades ───────────────────────────────────────────────────────
     vein _now_ms() -> stone {
-        if (_ts == null) { _ts = ofs_alloc(16) }
-        clock_gettime(1, _ts)
-        forge ps: *stone = _ts
-        forge pn: *stone = fault_step(_ts, 1)
-        forge sec = 0
-        forge nsec = 0
+        if (_ts == null) { _ts = ofs_alloc(16); }
+        clock_gettime(1, _ts);
+        forge ps: *stone = _ts;
+        forge pn: *stone = fault_step(_ts, 1);
+        forge sec = 0;
+        forge nsec = 0;
         fracture {
             sec = *ps;
             nsec = *pn;
         }
-        return sec * 1000 + nsec / 1000000
+        return sec * 1000 + nsec / 1000000;
     }
 
     vein _pget(i: stone) -> stone {
-        forge q: *stone = fault_step(_probs, i)
-        forge v = 0
+        forge q: *stone = fault_step(_probs, i);
+        forge v = 0;
         fracture { v = *q; }
-        return v
+        return v;
     }
     vein _pset(i: stone, v: stone) -> void {
-        forge q: *stone = fault_step(_probs, i)
+        forge q: *stone = fault_step(_probs, i);
         fracture { *q = v; }
     }
 
     // ── entrada ──────────────────────────────────────────────────────────
     vein _refill() -> void {
         if (_in_left <= 0) {
-            _in_eof = true
-            return
+            _in_eof = true;
+            return;
         }
-        forge n = IN_CAP
-        if (n > _in_left) { n = _in_left }
-        forge got = fread(_in_buf as *stone, 1, n, _in_f)
+        forge n = IN_CAP;
+        if (n > _in_left) { n = _in_left; }
+        forge got = fread(_in_buf as *stone, 1, n, _in_f);
         if (got <= 0) {
-            _in_eof = true
-            _in_left = 0
-            return
+            _in_eof = true;
+            _in_left = 0;
+            return;
         }
-        _in_left = _in_left - got
-        _in_pos = 0
-        _in_end = got
+        _in_left = _in_left - got;
+        _in_pos = 0;
+        _in_end = got;
     }
 
     vein _byte() -> stone {
         if (_in_pos >= _in_end) {
-            _refill()
-            if (_in_eof) { return 0 }
+            _refill();
+            if (_in_eof) { return 0; }
         }
-        forge b = bx.gb(_in_buf, _in_pos)
-        _in_pos++
-        return b
+        forge b = bx.gb(_in_buf, _in_pos);
+        _in_pos++;
+        return b;
     }
 
     // ── saida ────────────────────────────────────────────────────────────
     vein _flush() -> bool {
         if (_win_pos > _flushed) {
-            forge n = _win_pos - _flushed
+            forge n = _win_pos - _flushed;
             if (fwrite((_win + _flushed) as *stone, 1, n, _out_f) != n) {
-                error = "escrita incompleta"
-                return false
+                error = "escrita incompleta";
+                return false;
             }
         }
-        _flushed = _win_pos
+        _flushed = _win_pos;
         if (_win_pos >= _win_size) {
-            _win_pos = 0
-            _flushed = 0
-            _win_full = true
+            _win_pos = 0;
+            _flushed = 0;
+            _win_full = true;
         }
-        return true
+        return true;
     }
 
     vein _put(b: stone) -> void {
-        bx.pb(_win, _win_pos, b)
-        _win_pos++
-        out_total++
-        _pos++
-        if (_win_pos >= _win_size) { _flush() }
+        bx.pb(_win, _win_pos, b);
+        _win_pos++;
+        out_total++;
+        _pos++;
+        if (_win_pos >= _win_size) { _flush(); }
     }
 
     vein _get(dist: stone) -> stone {
-        forge i = _win_pos - dist
-        if (dist > _win_pos) { i = i + _win_size }
-        return bx.gb(_win, i)
+        forge i = _win_pos - dist;
+        if (dist > _win_pos) { i = i + _win_size; }
+        return bx.gb(_win, i);
     }
 
     vein _dist_ok(dist: stone) -> bool {
-        return dist <= _win_pos || _win_full
+        return dist <= _win_pos || _win_full;
     }
 
     // ── decodificador de faixa ───────────────────────────────────────────
     vein _rc_init() -> bool {
-        forge b = _byte()
-        _range = 4294967295
-        _code = 0
-        forge i = 0
+        forge b = _byte();
+        _range = 4294967295;
+        _code = 0;
+        forge i = 0;
         while (i < 4) {
-            _code = ((_code << 8) | _byte()) & 4294967295
-            i++
+            _code = ((_code << 8) | _byte()) & 4294967295;
+            i++;
         }
         if (b != 0 || _code == _range) {
-            error = "fluxo LZMA invalido"
-            return false
+            error = "fluxo LZMA invalido";
+            return false;
         }
-        return true
+        return true;
     }
 
     vein _bit(i: stone) -> stone {
-        forge q: *stone = fault_step(_probs, i)
-        forge v = 0
+        forge q: *stone = fault_step(_probs, i);
+        forge v = 0;
         fracture { v = *q; }
-        forge bound = (_range >> 11) * v
-        forge sym = 0
+        forge bound = (_range >> 11) * v;
+        forge sym = 0;
         if (_code < bound) {
-            v = v + ((2048 - v) >> 5)
-            _range = bound
+            v = v + ((2048 - v) >> 5);
+            _range = bound;
         } else {
-            v = v - (v >> 5)
-            _code = _code - bound
-            _range = _range - bound
-            sym = 1
+            v = v - (v >> 5);
+            _code = _code - bound;
+            _range = _range - bound;
+            sym = 1;
         }
         fracture { *q = v; }
         if (_range < 16777216) {
-            _range = (_range << 8) & 4294967295
-            _code = ((_code << 8) | _byte()) & 4294967295
+            _range = (_range << 8) & 4294967295;
+            _code = ((_code << 8) | _byte()) & 4294967295;
         }
-        return sym
+        return sym;
     }
 
     vein _direct(n: stone) -> stone {
-        forge res = 0
-        forge k = 0
+        forge res = 0;
+        forge k = 0;
         while (k < n) {
-            _range = _range >> 1
-            forge bit = 0
+            _range = _range >> 1;
+            forge bit = 0;
             if (_code >= _range) {
-                _code = _code - _range
-                bit = 1
+                _code = _code - _range;
+                bit = 1;
             }
-            res = (res << 1) | bit
+            res = (res << 1) | bit;
             if (_range < 16777216) {
-                _range = (_range << 8) & 4294967295
-                _code = ((_code << 8) | _byte()) & 4294967295
+                _range = (_range << 8) & 4294967295;
+                _code = ((_code << 8) | _byte()) & 4294967295;
             }
-            k++
+            k++;
         }
-        return res
+        return res;
     }
 
     vein _tree(base: stone, nbits: stone) -> stone {
-        forge m = 1
-        forge k = 0
+        forge m = 1;
+        forge k = 0;
         while (k < nbits) {
-            m = (m << 1) + _bit(base + m)
-            k++
+            m = (m << 1) + _bit(base + m);
+            k++;
         }
-        return m - (1 << nbits)
+        return m - (1 << nbits);
     }
 
     vein _rtree(base: stone, nbits: stone) -> stone {
-        forge m = 1
-        forge sym = 0
-        forge k = 0
+        forge m = 1;
+        forge sym = 0;
+        forge k = 0;
         while (k < nbits) {
-            forge bit = _bit(base + m)
-            m = (m << 1) + bit
-            sym = sym | (bit << k)
-            k++
+            forge bit = _bit(base + m);
+            m = (m << 1) + bit;
+            sym = sym | (bit << k);
+            k++;
         }
-        return sym
+        return sym;
     }
 
     // ── modelo ───────────────────────────────────────────────────────────
     vein _set_props(lc: stone, lp: stone, pb: stone) -> void {
-        _lc = lc
-        _lp = lp
-        _pb = pb
-        forge n = P_LIT + (768 << (lc + lp))
-        if (_probs != null) { ofs_free(_probs) }
-        _probs = ofs_alloc(n * 8 + 8)
-        _lit_probs = n
+        _lc = lc;
+        _lp = lp;
+        _pb = pb;
+        forge n = P_LIT + (768 << (lc + lp));
+        if (_probs != null) { ofs_free(_probs); }
+        _probs = ofs_alloc(n * 8 + 8);
+        _lit_probs = n;
     }
 
     vein _reset_state() -> void {
-        forge i = 0
+        forge i = 0;
         while (i < _lit_probs) {
-            _pset(i, 1024)
-            i++
+            _pset(i, 1024);
+            i++;
         }
-        _state = 0
-        _rep0 = 0
-        _rep1 = 0
-        _rep2 = 0
-        _rep3 = 0
-        _pos = 0
+        _state = 0;
+        _rep0 = 0;
+        _rep1 = 0;
+        _rep2 = 0;
+        _rep3 = 0;
+        _pos = 0;
     }
 
     vein _len(base: stone, pst: stone) -> stone {
-        if (_bit(base) == 0) { return _tree(base + 2 + (pst << 3), 3) }
-        if (_bit(base + 1) == 0) { return 8 + _tree(base + 130 + (pst << 3), 3) }
-        return 16 + _tree(base + 258, 8)
+        if (_bit(base) == 0) { return _tree(base + 2 + (pst << 3), 3); }
+        if (_bit(base + 1) == 0) { return 8 + _tree(base + 130 + (pst << 3), 3); }
+        return 16 + _tree(base + 258, 8);
     }
 
     vein _literal() -> void {
-        forge prev = 0
-        if (_win_full || _win_pos > 0) { prev = _get(1) }
-        forge lit_state = ((_pos & ((1 << _lp) - 1)) << _lc) + (prev >> (8 - _lc))
-        forge base = P_LIT + 768 * lit_state
-        forge sym = 1
+        forge prev = 0;
+        if (_win_full || _win_pos > 0) { prev = _get(1); }
+        forge lit_state = ((_pos & ((1 << _lp) - 1)) << _lc) + (prev >> (8 - _lc));
+        forge base = P_LIT + 768 * lit_state;
+        forge sym = 1;
         if (_state >= 7) {
-            forge mb = _get(_rep0 + 1)
+            forge mb = _get(_rep0 + 1);
             while (sym < 256) {
-                forge mbit = (mb >> 7) & 1
-                mb = mb << 1
-                forge bit = _bit(base + ((1 + mbit) << 8) + sym)
-                sym = (sym << 1) | bit
-                if (mbit != bit) { break }
+                forge mbit = (mb >> 7) & 1;
+                mb = mb << 1;
+                forge bit = _bit(base + ((1 + mbit) << 8) + sym);
+                sym = (sym << 1) | bit;
+                if (mbit != bit) { break; }
             }
         }
-        while (sym < 256) { sym = (sym << 1) | _bit(base + sym) }
-        _put(sym - 256)
+        while (sym < 256) { sym = (sym << 1) | _bit(base + sym); }
+        _put(sym - 256);
         if (_state < 4) {
-            _state = 0
+            _state = 0;
         } else if (_state < 10) {
-            _state = _state - 3
+            _state = _state - 3;
         } else {
-            _state = _state - 6
+            _state = _state - 6;
         }
     }
 
     vein _distance(len: stone) -> stone {
-        forge ls = len
-        if (ls > 3) { ls = 3 }
-        forge slot = _tree(P_POSSLOT + (ls << 6), 6)
-        if (slot < 4) { return slot }
-        forge nd = (slot >> 1) - 1
-        forge dist = (2 | (slot & 1)) << nd
+        forge ls = len;
+        if (ls > 3) { ls = 3; }
+        forge slot = _tree(P_POSSLOT + (ls << 6), 6);
+        if (slot < 4) { return slot; }
+        forge nd = (slot >> 1) - 1;
+        forge dist = (2 | (slot & 1)) << nd;
         if (slot < 14) {
-            dist = dist + _rtree(P_POSDEC + dist - slot, nd)
+            dist = dist + _rtree(P_POSDEC + dist - slot, nd);
         } else {
-            dist = dist + (_direct(nd - 4) << 4)
-            dist = dist + _rtree(P_ALIGN, 4)
+            dist = dist + (_direct(nd - 4) << 4);
+            dist = dist + _rtree(P_ALIGN, 4);
         }
-        return dist
+        return dist;
     }
 
     // Decodifica um simbolo (literal ou copia). 1 = continua, 0 = marcador de fim, -1 = erro.
     vein _symbol() -> stone {
-        forge pst = _pos & ((1 << _pb) - 1)
-        forge s2 = (_state << 4) + pst
+        forge pst = _pos & ((1 << _pb) - 1);
+        forge s2 = (_state << 4) + pst;
         if (_bit(P_ISMATCH + s2) == 0) {
-            _literal()
-            return 1
+            _literal();
+            return 1;
         }
-        forge len = 0
+        forge len = 0;
         if (_bit(P_ISREP + _state) != 0) {
             if (!_win_full && _win_pos == 0) {
-                error = "copia antes de qualquer dado"
-                return -1
+                error = "copia antes de qualquer dado";
+                return -1;
             }
             if (_bit(P_ISREPG0 + _state) == 0) {
                 if (_bit(P_ISREP0LONG + s2) == 0) {
-                    if (_state < 7) { _state = 9 } else { _state = 11 }
-                    _put(_get(_rep0 + 1))
-                    return 1
+                    if (_state < 7) { _state = 9; } else { _state = 11; }
+                    _put(_get(_rep0 + 1));
+                    return 1;
                 }
             } else {
-                forge d = 0
+                forge d = 0;
                 if (_bit(P_ISREPG1 + _state) == 0) {
-                    d = _rep1
+                    d = _rep1;
                 } else {
                     if (_bit(P_ISREPG2 + _state) == 0) {
-                        d = _rep2
+                        d = _rep2;
                     } else {
-                        d = _rep3
-                        _rep3 = _rep2
+                        d = _rep3;
+                        _rep3 = _rep2;
                     }
-                    _rep2 = _rep1
+                    _rep2 = _rep1;
                 }
-                _rep1 = _rep0
-                _rep0 = d
+                _rep1 = _rep0;
+                _rep0 = d;
             }
-            len = _len(P_REPLEN, pst)
-            if (_state < 7) { _state = 8 } else { _state = 11 }
+            len = _len(P_REPLEN, pst);
+            if (_state < 7) { _state = 8; } else { _state = 11; }
         } else {
-            _rep3 = _rep2
-            _rep2 = _rep1
-            _rep1 = _rep0
-            len = _len(P_LEN, pst)
-            if (_state < 7) { _state = 7 } else { _state = 10 }
-            _rep0 = _distance(len)
-            if (_rep0 == 4294967295) { return 0 }
+            _rep3 = _rep2;
+            _rep2 = _rep1;
+            _rep1 = _rep0;
+            len = _len(P_LEN, pst);
+            if (_state < 7) { _state = 7; } else { _state = 10; }
+            _rep0 = _distance(len);
+            if (_rep0 == 4294967295) { return 0; }
             if (!_dist_ok(_rep0 + 1) || _rep0 >= _win_size) {
-                error = "distancia invalida"
-                return -1
+                error = "distancia invalida";
+                return -1;
             }
         }
-        len = len + 2
+        len = len + 2;
         // copia (pode passar do fim do pedaco LZMA2 so se o fluxo estiver errado)
         if (_mode == 2 && len > _chunk_left) {
-            error = "copia alem do pedaco"
-            return -1
+            error = "copia alem do pedaco";
+            return -1;
         }
-        forge k = 0
+        forge k = 0;
         while (k < len) {
-            _put(_get(_rep0 + 1))
-            k++
+            _put(_get(_rep0 + 1));
+            k++;
         }
-        if (_mode == 2) { _chunk_left = _chunk_left - len + 1 }   // +1: o chamador desconta 1
-        return 1
+        if (_mode == 2) { _chunk_left = _chunk_left - len + 1; }   // +1: o chamador desconta 1
+        return 1;
     }
 
     // ── inicio ───────────────────────────────────────────────────────────
     vein _open_common(path: obsidian, offset: stone, csize: stone, dest: obsidian, osize: stone, dict: stone) -> bool {
-        abort()
-        error = ""
-        _in_f = fopen(path, "rb")
+        abort();
+        error = "";
+        _in_f = fopen(path, "rb");
         if (_in_f == null) {
-            error = "nao abriu " + path
-            return false
+            error = "nao abriu " + path;
+            return false;
         }
-        fseek(_in_f, offset, 0)
-        if (_in_buf == 0) { _in_buf = bx.alloc(IN_CAP) }
-        _in_pos = 0
-        _in_end = 0
-        _in_left = csize
-        _in_eof = false
-        if (dict < 4096) { dict = 4096 }
-        if (osize > 0 && dict > osize) { dict = osize + 16 }
+        fseek(_in_f, offset, 0);
+        if (_in_buf == 0) { _in_buf = bx.alloc(IN_CAP); }
+        _in_pos = 0;
+        _in_end = 0;
+        _in_left = csize;
+        _in_eof = false;
+        if (dict < 4096) { dict = 4096; }
+        if (osize > 0 && dict > osize) { dict = osize + 16; }
         if (dict > 134217728) {
-            error = "dicionario grande demais"
-            fclose(_in_f)
-            _in_f = null
-            return false
+            error = "dicionario grande demais";
+            fclose(_in_f);
+            _in_f = null;
+            return false;
         }
         if (_win != 0 && _win_size != dict) {
-            bx.free(_win)
-            _win = 0
+            bx.free(_win);
+            _win = 0;
         }
-        if (_win == 0) { _win = bx.alloc(dict) }
-        _win_size = dict
-        _win_pos = 0
-        _win_full = false
-        _flushed = 0
-        bx.mkdir_p(tx.dir_name(dest))
-        _out_f = fopen(dest, "wb")
+        if (_win == 0) { _win = bx.alloc(dict); }
+        _win_size = dict;
+        _win_pos = 0;
+        _win_full = false;
+        _flushed = 0;
+        bx.mkdir_p(tx.dir_name(dest));
+        _out_f = fopen(dest, "wb");
         if (_out_f == null) {
-            error = "nao gravou " + dest
-            fclose(_in_f)
-            _in_f = null
-            return false
+            error = "nao gravou " + dest;
+            fclose(_in_f);
+            _in_f = null;
+            return false;
         }
-        _out_path = dest
-        out_total = 0
-        out_size = osize
-        _done = false
-        _on = true
-        return true
+        _out_path = dest;
+        out_total = 0;
+        out_size = osize;
+        _done = false;
+        _on = true;
+        return true;
     }
 
     // LZMA2 cru. dict_prop: o byte de propriedade do LZMA2 (0..40).
     vein begin2(path: obsidian, offset: stone, csize: stone, dict_prop: stone, dest: obsidian, osize: stone) -> bool {
         if (dict_prop > 40) {
-            error = "propriedade LZMA2 invalida"
-            return false
+            error = "propriedade LZMA2 invalida";
+            return false;
         }
-        forge dict = 4294967295
-        if (dict_prop < 40) { dict = (2 | (dict_prop & 1)) << ((dict_prop >> 1) + 11) }
-        if (!_open_common(path, offset, csize, dest, osize, dict)) { return false }
-        _mode = 2
-        _chunk_left = 0
-        _chunk_lzma = false
-        _need_props = true
-        return true
+        forge dict = 4294967295;
+        if (dict_prop < 40) { dict = (2 | (dict_prop & 1)) << ((dict_prop >> 1) + 11); }
+        if (!_open_common(path, offset, csize, dest, osize, dict)) { return false; }
+        _mode = 2;
+        _chunk_left = 0;
+        _chunk_lzma = false;
+        _need_props = true;
+        return true;
     }
 
     // LZMA1 com 5 bytes de propriedades no inicio.
     vein begin1(path: obsidian, offset: stone, csize: stone, dest: obsidian, osize: stone) -> bool {
-        forge f = fopen(path, "rb")
+        forge f = fopen(path, "rb");
         if (f == null) {
-            error = "nao abriu " + path
-            return false
+            error = "nao abriu " + path;
+            return false;
         }
-        fseek(f, offset, 0)
-        forge hb = bx.alloc(8)
-        fread(hb as *stone, 1, 5, f)
-        fclose(f)
-        forge d = bx.gb(hb, 0)
-        forge dict = bx.u32(hb, 1)
-        bx.free(hb)
+        fseek(f, offset, 0);
+        forge hb = bx.alloc(8);
+        fread(hb as *stone, 1, 5, f);
+        fclose(f);
+        forge d = bx.gb(hb, 0);
+        forge dict = bx.u32(hb, 1);
+        bx.free(hb);
         if (d >= 225) {
-            error = "propriedades LZMA invalidas"
-            return false
+            error = "propriedades LZMA invalidas";
+            return false;
         }
-        if (!_open_common(path, offset + 5, csize - 5, dest, osize, dict)) { return false }
-        _mode = 1
-        _set_props(d % 9, (d / 9) % 5, d / 45)
-        _reset_state()
+        if (!_open_common(path, offset + 5, csize - 5, dest, osize, dict)) { return false; }
+        _mode = 1;
+        _set_props(d % 9, (d / 9) % 5, d / 45);
+        _reset_state();
         if (!_rc_init()) {
-            abort()
-            return false
+            abort();
+            return false;
         }
-        return true
+        return true;
     }
 
     vein abort() -> void {
         if (_in_f != null) {
-            fclose(_in_f)
-            _in_f = null
+            fclose(_in_f);
+            _in_f = null;
         }
         if (_out_f != null) {
-            fclose(_out_f)
-            _out_f = null
-            if (_on) { remove(_out_path) }
+            fclose(_out_f);
+            _out_f = null;
+            if (_on) { remove(_out_path); }
         }
-        _on = false
+        _on = false;
     }
 
     vein _finish() -> stone {
-        if (!_flush()) { return _fail(error) }
-        fclose(_out_f)
-        _out_f = null
-        fclose(_in_f)
-        _in_f = null
-        _on = false
+        if (!_flush()) { return _fail(error); }
+        fclose(_out_f);
+        _out_f = null;
+        fclose(_in_f);
+        _in_f = null;
+        _on = false;
         if (out_size >= 0 && out_total != out_size) {
-            error = "tamanho nao confere (" + tx.num(out_total) + " de " + tx.num(out_size) + ")"
-            remove(_out_path)
-            return -1
+            error = "tamanho nao confere (" + tx.num(out_total) + " de " + tx.num(out_size) + ")";
+            remove(_out_path);
+            return -1;
         }
-        return 1
+        return 1;
     }
 
     vein _fail(msg: obsidian) -> stone {
-        abort()
-        error = msg
-        return -1
+        abort();
+        error = msg;
+        return -1;
     }
 
     // LZMA2: le o proximo cabecalho de pedaco. 1 = ok, 0 = fim do fluxo, -1 = erro.
     vein _chunk_header() -> stone {
-        forge c = _byte()
-        if (_in_eof) { return _fail("fim inesperado do LZMA2") }
-        if (c == 0) { return 0 }
+        forge c = _byte();
+        if (_in_eof) { return _fail("fim inesperado do LZMA2"); }
+        if (c == 0) { return 0; }
         if (c == 1 || c == 2) {
             if (c == 1) {
-                _win_full = false
-                _need_props = true
+                _win_full = false;
+                _need_props = true;
                 // reinicio do dicionario: a janela continua, mas nada antes conta
-                _flush()
+                _flush();
             }
-            forge u = ((_byte() << 8) | _byte()) + 1
-            _chunk_left = u
-            _chunk_lzma = false
-            return 1
+            forge u = ((_byte() << 8) | _byte()) + 1;
+            _chunk_left = u;
+            _chunk_lzma = false;
+            return 1;
         }
-        if (c < 128) { return _fail("controle LZMA2 invalido") }
-        forge u2 = (((c & 31) << 16) | (_byte() << 8) | _byte()) + 1
-        forge pk = ((_byte() << 8) | _byte()) + 1
-        forge mode = (c >> 5) & 3
-        if (mode == 3) { _win_full = false }
+        if (c < 128) { return _fail("controle LZMA2 invalido"); }
+        forge u2 = (((c & 31) << 16) | (_byte() << 8) | _byte()) + 1;
+        forge pk = ((_byte() << 8) | _byte()) + 1;
+        forge mode = (c >> 5) & 3;
+        if (mode == 3) { _win_full = false; }
         if (mode >= 2) {
-            forge pr = _byte()
-            if (pr >= 225) { return _fail("propriedades LZMA2 invalidas") }
-            forge lc = pr % 9
-            forge lp = (pr / 9) % 5
-            if (lc + lp > 4) { return _fail("lc+lp > 4") }
-            _set_props(lc, lp, pr / 45)
-            _need_props = false
+            forge pr = _byte();
+            if (pr >= 225) { return _fail("propriedades LZMA2 invalidas"); }
+            forge lc = pr % 9;
+            forge lp = (pr / 9) % 5;
+            if (lc + lp > 4) { return _fail("lc+lp > 4"); }
+            _set_props(lc, lp, pr / 45);
+            _need_props = false;
         } else if (_need_props) {
-            return _fail("LZMA2 sem propriedades")
+            return _fail("LZMA2 sem propriedades");
         }
-        if (mode >= 1) { _reset_state() }
-        _chunk_left = u2
-        _chunk_lzma = true
-        if (!_rc_init()) { return _fail(error) }
-        if (pk < 5) { return _fail("pedaco LZMA2 curto") }
-        return 1
+        if (mode >= 1) { _reset_state(); }
+        _chunk_left = u2;
+        _chunk_lzma = true;
+        if (!_rc_init()) { return _fail(error); }
+        if (pk < 5) { return _fail("pedaco LZMA2 curto"); }
+        return 1;
     }
 
     // Produz ate n bytes. 0 = continua, 1 = pronto, -1 = erro.
     vein step(n: stone) -> stone {
-        if (!_on) { return -1 }
-        forge goal = out_total + n
+        if (!_on) { return -1; }
+        forge goal = out_total + n;
         while (out_total < goal) {
             if (_mode == 1) {
-                if (out_size >= 0 && out_total >= out_size) { return _finish() }
+                if (out_size >= 0 && out_total >= out_size) { return _finish(); }
                 if (_in_eof) {
-                    if (out_size < 0) { return _finish() }
-                    return _fail("fim inesperado do LZMA")
+                    if (out_size < 0) { return _finish(); }
+                    return _fail("fim inesperado do LZMA");
                 }
-                forge r = _symbol()
-                if (r < 0) { return _fail(error) }
-                if (r == 0) { return _finish() }
+                forge r = _symbol();
+                if (r < 0) { return _fail(error); }
+                if (r == 0) { return _finish(); }
             } else {
                 if (_chunk_left <= 0) {
-                    forge h = _chunk_header()
-                    if (h < 0) { return -1 }
-                    if (h == 0) { return _finish() }
+                    forge h = _chunk_header();
+                    if (h < 0) { return -1; }
+                    if (h == 0) { return _finish(); }
                 }
                 if (!_chunk_lzma) {
                     while (_chunk_left > 0 && out_total < goal) {
-                        _put(_byte())
-                        _chunk_left--
+                        _put(_byte());
+                        _chunk_left--;
                     }
                 } else {
                     while (_chunk_left > 0 && out_total < goal) {
-                        forge r2 = _symbol()
-                        if (r2 < 0) { return _fail(error) }
-                        if (r2 == 0) { return _fail("marcador de fim dentro do LZMA2") }
-                        _chunk_left--
+                        forge r2 = _symbol();
+                        if (r2 < 0) { return _fail(error); }
+                        if (r2 == 0) { return _fail("marcador de fim dentro do LZMA2"); }
+                        _chunk_left--;
                     }
                 }
-                if (_in_eof) { return _fail("fim inesperado do LZMA2") }
+                if (_in_eof) { return _fail("fim inesperado do LZMA2"); }
             }
         }
-        if (!_flush()) { return _fail(error) }
-        return 0
+        if (!_flush()) { return _fail(error); }
+        return 0;
     }
 
     vein step_ms(ms: stone) -> stone {
-        forge t0 = _now_ms()
+        forge t0 = _now_ms();
         while (true) {
-            forge r = step(262144)
-            if (r != 0) { return r }
-            if (_now_ms() - t0 >= ms) { return 0 }
+            forge r = step(262144);
+            if (r != 0) { return r; }
+            if (_now_ms() - t0 >= ms) { return 0; }
         }
-        return 0
+        return 0;
     }
 
     vein pct() -> stone {
-        if (out_size <= 0) { return 0 }
-        return (out_total * 100) / out_size
+        if (out_size <= 0) { return 0; }
+        return (out_total * 100) / out_size;
     }
 }

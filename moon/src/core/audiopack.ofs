@@ -14,378 +14,378 @@
 attach {F:bytes.ofs}
 
 namespace ap {
-    forge error: obsidian = ""
+    forge error: obsidian = "";
     // false (padrao do app): tudo copiado sem perda, nada a decodificar ao tocar.
     // true: musicas PCM viram MS-ADPCM (~1/4, SNR ~37 dB; usado pelo moon-apack).
-    forge recompress: bool = false
-    forge bytes_in: stone = 0
-    forge bytes_out: stone = 0
-    forge _f: *stone = null
-    forge _path: obsidian = ""
-    forge _pos: stone = 0
-    forge _names: Array<obsidian> = []
-    forge _offs: Array<stone> = []
-    forge _sizes: Array<stone> = []
+    forge recompress: bool = false;
+    forge bytes_in: stone = 0;
+    forge bytes_out: stone = 0;
+    forge _f: *stone = null;
+    forge _path: obsidian = "";
+    forge _pos: stone = 0;
+    forge _names: Array<obsidian> = [];
+    forge _offs: Array<stone> = [];
+    forge _sizes: Array<stone> = [];
 
     // codificador em andamento
-    forge _e_on: bool = false
-    forge _e_name: obsidian = ""
-    forge _e_src: stone = 0            // PCM 16 bits intercalado
-    forge _e_frames: stone = 0
-    forge _e_ch: stone = 0
-    forge _e_rate: stone = 0
-    forge _e_frame: stone = 0          // proximo quadro a codificar
-    forge _e_start: stone = 0          // posicao do WAV no pacote
-    forge _e_blk: stone = 0            // buffer de um bloco
-    forge _e_hdr_at: stone = 0
-    forge BLOCK: stone = 2048
+    forge _e_on: bool = false;
+    forge _e_name: obsidian = "";
+    forge _e_src: stone = 0;            // PCM 16 bits intercalado
+    forge _e_frames: stone = 0;
+    forge _e_ch: stone = 0;
+    forge _e_rate: stone = 0;
+    forge _e_frame: stone = 0;          // proximo quadro a codificar
+    forge _e_start: stone = 0;          // posicao do WAV no pacote
+    forge _e_blk: stone = 0;            // buffer de um bloco
+    forge _e_hdr_at: stone = 0;
+    forge BLOCK: stone = 2048;
 
     // coeficientes padrao do MS-ADPCM e tabela de adaptacao
-    forge _c1: Array<stone> = [256, 512, 0, 192, 240, 460, 392]
-    forge _c2: Array<stone> = [0, 0 - 256, 0, 64, 0, 0 - 208, 0 - 232]
-    forge _ad: Array<stone> = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230]
+    forge _c1: Array<stone> = [256, 512, 0, 192, 240, 460, 392];
+    forge _c2: Array<stone> = [0, 0 - 256, 0, 64, 0, 0 - 208, 0 - 232];
+    forge _ad: Array<stone> = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230];
 
     vein _i16(b: stone, i: stone) -> stone {
-        forge v = bx.gb(b, i) | (bx.gb(b, i + 1) << 8)
-        if (v >= 32768) { v = v - 65536 }
-        return v
+        forge v = bx.gb(b, i) | (bx.gb(b, i + 1) << 8);
+        if (v >= 32768) { v = v - 65536; }
+        return v;
     }
     vein _p16(b: stone, i: stone, v: stone) -> void {
-        bx.pb(b, i, v)
-        bx.pb(b, i + 1, v >> 8)
+        bx.pb(b, i, v);
+        bx.pb(b, i + 1, v >> 8);
     }
 
     // mesmo arredondamento do decodificador (wav._sar8): divide por 256 em direcao ao zero
     vein _sar8(v: stone) -> stone {
-        if (v >= 0) { return v / 256 }
-        return 0 - ((0 - v) / 256)
+        if (v >= 0) { return v / 256; }
+        return 0 - ((0 - v) / 256);
     }
 
     vein begin(path: obsidian) -> bool {
-        error = ""
-        _names = []
-        _offs = []
-        _sizes = []
-        _pos = 0
-        bytes_in = 0
-        bytes_out = 0
-        _e_on = false
-        bx.mkdir_p(tx.dir_name(path))
-        _f = fopen(path, "wb")
+        error = "";
+        _names = [];
+        _offs = [];
+        _sizes = [];
+        _pos = 0;
+        bytes_in = 0;
+        bytes_out = 0;
+        _e_on = false;
+        bx.mkdir_p(tx.dir_name(path));
+        _f = fopen(path, "wb");
         if (_f == null) {
-            error = "nao gravou " + path
-            return false
+            error = "nao gravou " + path;
+            return false;
         }
-        _path = path
-        return true
+        _path = path;
+        return true;
     }
 
     vein _write(buf: stone, n: stone) -> bool {
-        if (n <= 0) { return true }
+        if (n <= 0) { return true; }
         if (fwrite(buf as *stone, 1, n, _f) != n) {
-            error = "escrita incompleta (disco cheio?)"
-            return false
+            error = "escrita incompleta (disco cheio?)";
+            return false;
         }
-        _pos = _pos + n
-        return true
+        _pos = _pos + n;
+        return true;
     }
 
     vein _entry(name: obsidian, off: stone, size: stone) -> void {
-        ofs_array_push(_names, name)
-        ofs_array_push(_offs, off)
-        ofs_array_push(_sizes, size)
+        ofs_array_push(_names, name);
+        ofs_array_push(_offs, off);
+        ofs_array_push(_sizes, size);
     }
 
     vein add_raw(name: obsidian, buf: stone, n: stone) -> bool {
-        forge off = _pos
-        if (!_write(buf, n)) { return false }
-        _entry(name, off, n)
-        bytes_in = bytes_in + n
-        bytes_out = bytes_out + n
-        return true
+        forge off = _pos;
+        if (!_write(buf, n)) { return false; }
+        _entry(name, off, n);
+        bytes_in = bytes_in + n;
+        bytes_out = bytes_out + n;
+        return true;
     }
 
     // WAV PCM 16 bits mono/estereo? Devolve o deslocamento dos dados (ou -1);
     // preenche _e_ch/_e_rate/_e_frames.
     vein _pcm16(b: stone, n: stone) -> stone {
-        if (n < 44 || bx.u32(b, 0) != 1179011410 || bx.u32(b, 8) != 1163280727) { return -1 }
-        forge p = 12
-        forge fmt = -1
+        if (n < 44 || bx.u32(b, 0) != 1179011410 || bx.u32(b, 8) != 1163280727) { return -1; }
+        forge p = 12;
+        forge fmt = -1;
         while (p + 8 <= n) {
-            forge tag = bx.u32(b, p)
-            forge len = bx.u32(b, p + 4)
-            if (tag == 544501094) { fmt = p + 8 }
+            forge tag = bx.u32(b, p);
+            forge len = bx.u32(b, p + 4);
+            if (tag == 544501094) { fmt = p + 8; }
             if (tag == 1635017060) {
-                if (fmt < 0) { return -1 }
-                if ((bx.gb(b, fmt) | (bx.gb(b, fmt + 1) << 8)) != 1) { return -1 }
-                forge ch = bx.gb(b, fmt + 2) | (bx.gb(b, fmt + 3) << 8)
-                forge bits = bx.gb(b, fmt + 14) | (bx.gb(b, fmt + 15) << 8)
-                if (bits != 16 || ch < 1 || ch > 2) { return -1 }
-                if (len > n - p - 8) { len = n - p - 8 }
-                _e_ch = ch
-                _e_rate = bx.u32(b, fmt + 4)
-                _e_frames = len / (2 * ch)
-                return p + 8
+                if (fmt < 0) { return -1; }
+                if ((bx.gb(b, fmt) | (bx.gb(b, fmt + 1) << 8)) != 1) { return -1; }
+                forge ch = bx.gb(b, fmt + 2) | (bx.gb(b, fmt + 3) << 8);
+                forge bits = bx.gb(b, fmt + 14) | (bx.gb(b, fmt + 15) << 8);
+                if (bits != 16 || ch < 1 || ch > 2) { return -1; }
+                if (len > n - p - 8) { len = n - p - 8; }
+                _e_ch = ch;
+                _e_rate = bx.u32(b, fmt + 4);
+                _e_frames = len / (2 * ch);
+                return p + 8;
             }
-            p = p + 8 + len + (len & 1)
+            p = p + 8 + len + (len & 1);
         }
-        return -1
+        return -1;
     }
 
-    vein _spb() -> stone { return ((BLOCK - 7 * _e_ch) * 2) / _e_ch + 2 }
+    vein _spb() -> stone { return ((BLOCK - 7 * _e_ch) * 2) / _e_ch + 2; }
 
     // bytes do ultimo bloco com rem quadros
     vein _last_len(rem: stone) -> stone {
-        forge nib = (rem - 2) * _e_ch
-        if (nib < 0) { nib = 0 }
-        return 7 * _e_ch + (nib + 1) / 2
+        forge nib = (rem - 2) * _e_ch;
+        if (nib < 0) { nib = 0; }
+        return 7 * _e_ch + (nib + 1) / 2;
     }
 
     // Comeca a recomprimir um WAV PCM 16 bits. false = nao e PCM 16 (use add_raw).
     // buf passa a ser do codificador (liberado no fim).
     vein adpcm_begin(name: obsidian, buf: stone, n: stone) -> bool {
-        forge d = _pcm16(buf, n)
-        if (d < 0) { return false }
-        _e_name = name
-        _e_src = buf
-        _e_frame = 0
-        _e_start = _pos
-        bytes_in = bytes_in + n
+        forge d = _pcm16(buf, n);
+        if (d < 0) { return false; }
+        _e_name = name;
+        _e_src = buf;
+        _e_frame = 0;
+        _e_start = _pos;
+        bytes_in = bytes_in + n;
         // cabecalho: RIFF, fmt (50 bytes com os 7 coeficientes), fact, data
-        forge spb = _spb()
+        forge spb = _spb();
         // blocos cheios + o ultimo so com o necessario (sem silencio no fim: a musica volta sem pausa)
-        forge data_len = (_e_frames / spb) * BLOCK
-        forge rem = _e_frames % spb
-        if (rem > 0) { data_len = data_len + _last_len(rem) }
-        forge h = bx.alloc(96)
-        forge q = 0
-        bx.put32(h, 0, 1179011410)                  // RIFF
-        bx.put32(h, 4, 4 + 58 + 12 + 8 + data_len)
-        bx.put32(h, 8, 1163280727)                  // WAVE
-        bx.put32(h, 12, 544501094)                  // "fmt "
-        bx.put32(h, 16, 50)
-        _p16(h, 20, 2)
-        _p16(h, 22, _e_ch)
-        bx.put32(h, 24, _e_rate)
-        bx.put32(h, 28, (_e_rate * BLOCK) / spb)
-        _p16(h, 32, BLOCK)
-        _p16(h, 34, 4)
-        _p16(h, 36, 32)
-        _p16(h, 38, spb)
-        _p16(h, 40, 7)
-        q = 0
+        forge data_len = (_e_frames / spb) * BLOCK;
+        forge rem = _e_frames % spb;
+        if (rem > 0) { data_len = data_len + _last_len(rem); }
+        forge h = bx.alloc(96);
+        forge q = 0;
+        bx.put32(h, 0, 1179011410);                  // RIFF
+        bx.put32(h, 4, 4 + 58 + 12 + 8 + data_len);
+        bx.put32(h, 8, 1163280727);                  // WAVE
+        bx.put32(h, 12, 544501094);                  // "fmt "
+        bx.put32(h, 16, 50);
+        _p16(h, 20, 2);
+        _p16(h, 22, _e_ch);
+        bx.put32(h, 24, _e_rate);
+        bx.put32(h, 28, (_e_rate * BLOCK) / spb);
+        _p16(h, 32, BLOCK);
+        _p16(h, 34, 4);
+        _p16(h, 36, 32);
+        _p16(h, 38, spb);
+        _p16(h, 40, 7);
+        q = 0;
         while (q < 7) {
-            _p16(h, 42 + q * 4, ofs_array_get(_c1, q))
-            _p16(h, 44 + q * 4, ofs_array_get(_c2, q))
-            q++
+            _p16(h, 42 + q * 4, ofs_array_get(_c1, q));
+            _p16(h, 44 + q * 4, ofs_array_get(_c2, q));
+            q++;
         }
-        bx.put32(h, 70, 1952670054)                 // "fact"
-        bx.put32(h, 74, 4)
-        bx.put32(h, 78, _e_frames)
-        bx.put32(h, 82, 1635017060)                 // "data"
-        bx.put32(h, 86, data_len)
-        forge ok = _write(h, 90)
-        bx.free(h)
-        if (!ok) { return false }
+        bx.put32(h, 70, 1952670054);                 // "fact"
+        bx.put32(h, 74, 4);
+        bx.put32(h, 78, _e_frames);
+        bx.put32(h, 82, 1635017060);                 // "data"
+        bx.put32(h, 86, data_len);
+        forge ok = _write(h, 90);
+        bx.free(h);
+        if (!ok) { return false; }
         // os dados PCM: aponta direto para o inicio da amostra 0
-        _e_src = buf + d
-        _e_hdr_at = buf
-        if (_e_blk == 0) { _e_blk = bx.alloc(BLOCK) }
-        _e_on = true
-        return true
+        _e_src = buf + d;
+        _e_hdr_at = buf;
+        if (_e_blk == 0) { _e_blk = bx.alloc(BLOCK); }
+        _e_on = true;
+        return true;
     }
 
     // amostra s do canal c (0 alem do fim)
     vein _smp(f: stone, c: stone) -> stone {
-        if (f >= _e_frames) { return 0 }
-        return _i16(_e_src, (f * _e_ch + c) * 2)
+        if (f >= _e_frames) { return 0; }
+        return _i16(_e_src, (f * _e_ch + c) * 2);
     }
 
     // Preditor de menor erro (malha aberta) para o canal c a partir do quadro f0.
     vein _best_pred(f0: stone, c: stone, n: stone) -> stone {
-        forge best = 0
-        forge best_e = -1
-        forge k = 0
+        forge best = 0;
+        forge best_e = -1;
+        forge k = 0;
         while (k < 7) {
-            forge a = ofs_array_get(_c1, k)
-            forge b = ofs_array_get(_c2, k)
-            forge e = 0
-            forge i = 2
+            forge a = ofs_array_get(_c1, k);
+            forge b = ofs_array_get(_c2, k);
+            forge e = 0;
+            forge i = 2;
             while (i < n) {
-                forge x = _smp(f0 + i, c)
-                forge pv = _sar8(_smp(f0 + i - 1, c) * a + _smp(f0 + i - 2, c) * b)
-                forge r = x - pv
-                if (r < 0) { r = 0 - r }
-                e = e + r
-                i = i + 2
+                forge x = _smp(f0 + i, c);
+                forge pv = _sar8(_smp(f0 + i - 1, c) * a + _smp(f0 + i - 2, c) * b);
+                forge r = x - pv;
+                if (r < 0) { r = 0 - r; }
+                e = e + r;
+                i = i + 2;
             }
             if (best_e < 0 || e < best_e) {
-                best_e = e
-                best = k
+                best_e = e;
+                best = k;
             }
-            k++
+            k++;
         }
-        return best
+        return best;
     }
 
     vein _block() -> bool {
-        forge spb = _spb()
-        forge f0 = _e_frame
-        forge blk = _e_blk
-        forge ch = _e_ch
-        forge pr: Array<stone> = [0, 0]
-        forge dl: Array<stone> = [16, 16]
-        forge s1: Array<stone> = [0, 0]
-        forge s2: Array<stone> = [0, 0]
-        forge c = 0
+        forge spb = _spb();
+        forge f0 = _e_frame;
+        forge blk = _e_blk;
+        forge ch = _e_ch;
+        forge pr: Array<stone> = [0, 0];
+        forge dl: Array<stone> = [16, 16];
+        forge s1: Array<stone> = [0, 0];
+        forge s2: Array<stone> = [0, 0];
+        forge c = 0;
         while (c < ch) {
-            forge p = _best_pred(f0, c, spb)
-            ofs_array_set(pr, c, p)
-            forge a = _smp(f0, c)
-            forge b = _smp(f0 + 1, c)
-            ofs_array_set(s2, c, a)
-            ofs_array_set(s1, c, b)
+            forge p = _best_pred(f0, c, spb);
+            ofs_array_set(pr, c, p);
+            forge a = _smp(f0, c);
+            forge b = _smp(f0 + 1, c);
+            ofs_array_set(s2, c, a);
+            ofs_array_set(s1, c, b);
             // delta inicial pelo primeiro residuo
-            forge pv = _sar8(b * ofs_array_get(_c1, p) + a * ofs_array_get(_c2, p))
-            forge d0 = _smp(f0 + 2, c) - pv
-            if (d0 < 0) { d0 = 0 - d0 }
-            d0 = d0 / 4
-            if (d0 < 16) { d0 = 16 }
-            if (d0 > 32767) { d0 = 32767 }
-            ofs_array_set(dl, c, d0)
-            bx.pb(blk, c, p)
-            _p16(blk, ch + c * 2, d0)
-            _p16(blk, 3 * ch + c * 2, b)
-            _p16(blk, 5 * ch + c * 2, a)
-            c++
+            forge pv = _sar8(b * ofs_array_get(_c1, p) + a * ofs_array_get(_c2, p));
+            forge d0 = _smp(f0 + 2, c) - pv;
+            if (d0 < 0) { d0 = 0 - d0; }
+            d0 = d0 / 4;
+            if (d0 < 16) { d0 = 16; }
+            if (d0 > 32767) { d0 = 32767; }
+            ofs_array_set(dl, c, d0);
+            bx.pb(blk, c, p);
+            _p16(blk, ch + c * 2, d0);
+            _p16(blk, 3 * ch + c * 2, b);
+            _p16(blk, 5 * ch + c * 2, a);
+            c++;
         }
-        forge q = 7 * ch
-        forge nib_i = 0
-        forge cur = 0
-        forge f = f0 + 2
-        forge fend = f0 + spb
-        forge last = fend >= _e_frames
-        if (last) { fend = _e_frames }
+        forge q = 7 * ch;
+        forge nib_i = 0;
+        forge cur = 0;
+        forge f = f0 + 2;
+        forge fend = f0 + spb;
+        forge last = fend >= _e_frames;
+        if (last) { fend = _e_frames; }
         while (f < fend) {
-            c = 0
+            c = 0;
             while (c < ch) {
-                forge p2 = ofs_array_get(pr, c)
-                forge a1 = ofs_array_get(s1, c)
-                forge a2 = ofs_array_get(s2, c)
-                forge d = ofs_array_get(dl, c)
-                forge pv2 = _sar8(a1 * ofs_array_get(_c1, p2) + a2 * ofs_array_get(_c2, p2))
-                forge err = _smp(f, c) - pv2
+                forge p2 = ofs_array_get(pr, c);
+                forge a1 = ofs_array_get(s1, c);
+                forge a2 = ofs_array_get(s2, c);
+                forge d = ofs_array_get(dl, c);
+                forge pv2 = _sar8(a1 * ofs_array_get(_c1, p2) + a2 * ofs_array_get(_c2, p2));
+                forge err = _smp(f, c) - pv2;
                 // nibble = erro / delta arredondado, entre -8 e 7
-                forge nb = 0
-                if (err >= 0) { nb = (err + d / 2) / d } else { nb = 0 - ((d / 2 - err) / d) }
-                if (nb > 7) { nb = 7 }
-                if (nb < 0 - 8) { nb = 0 - 8 }
-                forge ns = pv2 + nb * d
-                if (ns > 32767) { ns = 32767 }
-                if (ns < 0 - 32768) { ns = 0 - 32768 }
-                ofs_array_set(s2, c, a1)
-                ofs_array_set(s1, c, ns)
-                forge u = nb & 15
-                forge nd = _sar8(ofs_array_get(_ad, u) * d)
-                if (nd < 16) { nd = 16 }
-                ofs_array_set(dl, c, nd)
+                forge nb = 0;
+                if (err >= 0) { nb = (err + d / 2) / d; } else { nb = 0 - ((d / 2 - err) / d); }
+                if (nb > 7) { nb = 7; }
+                if (nb < 0 - 8) { nb = 0 - 8; }
+                forge ns = pv2 + nb * d;
+                if (ns > 32767) { ns = 32767; }
+                if (ns < 0 - 32768) { ns = 0 - 32768; }
+                ofs_array_set(s2, c, a1);
+                ofs_array_set(s1, c, ns);
+                forge u = nb & 15;
+                forge nd = _sar8(ofs_array_get(_ad, u) * d);
+                if (nd < 16) { nd = 16; }
+                ofs_array_set(dl, c, nd);
                 if ((nib_i & 1) == 0) {
-                    cur = u << 4
+                    cur = u << 4;
                 } else {
-                    bx.pb(blk, q, cur | u)
-                    q++
+                    bx.pb(blk, q, cur | u);
+                    q++;
                 }
-                nib_i++
-                c++
+                nib_i++;
+                c++;
             }
-            f++
+            f++;
         }
         if ((nib_i & 1) == 1) {
-            bx.pb(blk, q, cur)
-            q++
+            bx.pb(blk, q, cur);
+            q++;
         }
-        _e_frame = f0 + spb
+        _e_frame = f0 + spb;
         if (last) {
-            if (q < 7 * ch) { q = 7 * ch }
-            return _write(blk, q)
+            if (q < 7 * ch) { q = 7 * ch; }
+            return _write(blk, q);
         }
         while (q < BLOCK) {
-            bx.pb(blk, q, 0)
-            q++
+            bx.pb(blk, q, 0);
+            q++;
         }
-        return _write(blk, BLOCK)
+        return _write(blk, BLOCK);
     }
 
     // Codifica ate n blocos. true quando terminou (ou falhou: veja error).
     vein adpcm_step(n: stone) -> bool {
-        if (!_e_on) { return true }
-        forge k = 0
+        if (!_e_on) { return true; }
+        forge k = 0;
         while (k < n && _e_frame < _e_frames) {
             if (!_block()) {
-                _e_on = false
-                bx.free(_e_hdr_at)
-                return true
+                _e_on = false;
+                bx.free(_e_hdr_at);
+                return true;
             }
-            k++
+            k++;
         }
-        if (_e_frame < _e_frames) { return false }
-        _entry(_e_name, _e_start, _pos - _e_start)
-        bytes_out = bytes_out + (_pos - _e_start)
-        bx.free(_e_hdr_at)
-        _e_src = 0
-        _e_hdr_at = 0
-        _e_on = false
-        return true
+        if (_e_frame < _e_frames) { return false; }
+        _entry(_e_name, _e_start, _pos - _e_start);
+        bytes_out = bytes_out + (_pos - _e_start);
+        bx.free(_e_hdr_at);
+        _e_src = 0;
+        _e_hdr_at = 0;
+        _e_on = false;
+        return true;
     }
 
     vein adpcm_pct() -> stone {
-        if (_e_frames <= 0) { return 100 }
-        return (_e_frame * 100) / _e_frames
+        if (_e_frames <= 0) { return 100; }
+        return (_e_frame * 100) / _e_frames;
     }
 
     // Grava o indice <path>.lst. true = ok.
     vein finish() -> bool {
-        if (_f == null) { return false }
-        fclose(_f)
-        _f = null
-        forge n = ofs_array_len(_names)
-        forge b = bx.alloc(4 + n * 44)
-        bx.put32(b, 0, n ^ 3435973836)
-        forge i = 0
+        if (_f == null) { return false; }
+        fclose(_f);
+        _f = null;
+        forge n = ofs_array_len(_names);
+        forge b = bx.alloc(4 + n * 44);
+        bx.put32(b, 0, n ^ 3435973836);
+        forge i = 0;
         while (i < n) {
-            forge o = 4 + i * 44
-            forge k = 0
+            forge o = 4 + i * 44;
+            forge k = 0;
             while (k < 44) {
-                bx.pb(b, o + k, 0)
-                k++
+                bx.pb(b, o + k, 0);
+                k++;
             }
-            bx.put32(b, o, ofs_array_get(_offs, i) ^ 3435973836)
-            bx.put32(b, o + 4, ofs_array_get(_sizes, i) ^ 3435973836)
-            forge nm: obsidian = ofs_array_get(_names, i)
-            forge L = tx.len(nm)
-            if (L > 31) { L = 31 }
-            k = 0
+            bx.put32(b, o, ofs_array_get(_offs, i) ^ 3435973836);
+            bx.put32(b, o + 4, ofs_array_get(_sizes, i) ^ 3435973836);
+            forge nm: obsidian = ofs_array_get(_names, i);
+            forge L = tx.len(nm);
+            if (L > 31) { L = 31; }
+            k = 0;
             while (k < L) {
-                bx.pb(b, o + 8 + k, tx.at(nm, k) ^ 204)
-                k++
+                bx.pb(b, o + 8 + k, tx.at(nm, k) ^ 204);
+                k++;
             }
-            bx.pb(b, o + 40, 1)                     // guardado sem o XOR 0xAA
-            i++
+            bx.pb(b, o + 40, 1);                     // guardado sem o XOR 0xAA
+            i++;
         }
-        forge ok = bx.write_file(_path + ".lst", b, 4 + n * 44)
-        bx.free(b)
-        return ok
+        forge ok = bx.write_file(_path + ".lst", b, 4 + n * 44);
+        bx.free(b);
+        return ok;
     }
 
     vein abort() -> void {
         if (_e_on) {
-            bx.free(_e_hdr_at)
-            _e_on = false
+            bx.free(_e_hdr_at);
+            _e_on = false;
         }
         if (_f != null) {
-            fclose(_f)
-            _f = null
-            bx.delete(_path)
+            fclose(_f);
+            _f = null;
+            bx.delete(_path);
         }
     }
 }

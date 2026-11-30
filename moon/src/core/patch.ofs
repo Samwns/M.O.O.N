@@ -28,323 +28,323 @@ attach {F:bytes.ofs}
 attach {F:json.ofs}
 
 namespace patch {
-    forge root: obsidian = "patches"
-    forge settings_path: obsidian = "settings.json"
-    forge error: obsidian = ""
-    forge _loaded_id: obsidian = ""
-    forge _loaded_game: obsidian = ""
-    forge _patch: stone = -1
-    forge _patch_dir: obsidian = ""
+    forge root: obsidian = "patches";
+    forge settings_path: obsidian = "settings.json";
+    forge error: obsidian = "";
+    forge _loaded_id: obsidian = "";
+    forge _loaded_game: obsidian = "";
+    forge _patch: stone = -1;
+    forge _patch_dir: obsidian = "";
 
     vein init(patch_root: obsidian, settings_file: obsidian) -> void {
-        root = patch_root
-        settings_path = settings_file
-        _loaded_id = ""
-        _loaded_game = ""
-        _patch = -1
+        root = patch_root;
+        settings_path = settings_file;
+        _loaded_id = "";
+        _loaded_game = "";
+        _patch = -1;
     }
 
     vein _game_dir(game_id: obsidian) -> obsidian {
-        return root + "/" + game_id
+        return root + "/" + game_id;
     }
 
     vein _strings_count(p: stone) -> stone {
-        forge n = 0
-        forge s = json.first(json.get(p, "strings"))
+        forge n = 0;
+        forge s = json.first(json.get(p, "strings"));
         while (s >= 0) {
-            n = n + json.count(s)
-            s = json.next(s)
+            n = n + json.count(s);
+            s = json.next(s);
         }
-        return n
+        return n;
     }
 
     // Patches instalados: array JSON de {id, dir, meta, strings_count}.
     vein list_patches(game_id: obsidian) -> stone {
-        forge out = json.arr()
-        forge gd = _game_dir(game_id)
-        forge subs = bx.list_dir(gd, 2)
-        forge i = 0
+        forge out = json.arr();
+        forge gd = _game_dir(game_id);
+        forge subs = bx.list_dir(gd, 2);
+        forge i = 0;
         while (i < ofs_array_len(subs)) {
-            forge sub: obsidian = ofs_array_get(subs, i)
-            forge dir = gd + "/" + sub
-            forge p = json.load(dir + "/patch.json")
+            forge sub: obsidian = ofs_array_get(subs, i);
+            forge dir = gd + "/" + sub;
+            forge p = json.load(dir + "/patch.json");
             if (json.is_obj(p)) {
-                forge e = json.obj()
-                json.put_s(e, "id", sub)
-                json.put_s(e, "dir", dir)
-                forge meta = json.get(p, "meta")
-                if (meta < 0) { meta = json.obj() }
-                json.put(e, "meta", json.clone(meta))
-                json.put_i(e, "strings_count", _strings_count(p))
-                json.push(out, e)
+                forge e = json.obj();
+                json.put_s(e, "id", sub);
+                json.put_s(e, "dir", dir);
+                forge meta = json.get(p, "meta");
+                if (meta < 0) { meta = json.obj(); }
+                json.put(e, "meta", json.clone(meta));
+                json.put_i(e, "strings_count", _strings_count(p));
+                json.push(out, e);
             }
-            i++
+            i++;
         }
-        return out
+        return out;
     }
 
     // Instala de um .json ou de uma pasta com patch.json. Devolve o id ou "" (erro em patch.error).
     vein install(game_id: obsidian, src: obsidian, stamp: stone) -> obsidian {
-        error = ""
-        forge id = "patch_" + tx.num(stamp)
-        forge dst = _game_dir(game_id) + "/" + id
-        bx.mkdir_p(dst)
-        forge ext = tx.lower(tx.extension(src))
+        error = "";
+        forge id = "patch_" + tx.num(stamp);
+        forge dst = _game_dir(game_id) + "/" + id;
+        bx.mkdir_p(dst);
+        forge ext = tx.lower(tx.extension(src));
         if (tx.eq(ext, "json")) {
-            bx.copy_file(src, dst + "/patch.json")
+            bx.copy_file(src, dst + "/patch.json");
         } else if (tx.eq(ext, "zip")) {
-            bx.remove_tree(dst)
-            error = "zip ainda nao suportado"
-            return ""
+            bx.remove_tree(dst);
+            error = "zip ainda nao suportado";
+            return "";
         } else if (bx.is_dir(src)) {
-            bx.copy_tree(src, dst)
+            bx.copy_tree(src, dst);
         } else {
-            bx.remove_tree(dst)
-            error = "formato não suportado"
-            return ""
+            bx.remove_tree(dst);
+            error = "formato não suportado";
+            return "";
         }
-        forge p = json.load(dst + "/patch.json")
+        forge p = json.load(dst + "/patch.json");
         if (!json.is_obj(p) || !(json.has(p, "strings") || json.has(p, "scripts"))) {
-            bx.remove_tree(dst)
-            error = "patch.json ausente ou sem \"strings\""
-            return ""
+            bx.remove_tree(dst);
+            error = "patch.json ausente ou sem \"strings\"";
+            return "";
         }
-        forge g = json.gs(json.get(p, "meta"), "game", game_id)
+        forge g = json.gs(json.get(p, "meta"), "game", game_id);
         if (!tx.eq(g, game_id)) {
-            bx.remove_tree(dst)
-            error = "patch é para o jogo \"" + g + "\""
-            return ""
+            bx.remove_tree(dst);
+            error = "patch é para o jogo \"" + g + "\"";
+            return "";
         }
-        return id
+        return id;
     }
 
     vein uninstall(game_id: obsidian, patch_id: obsidian) -> void {
-        if (tx.eq(active_id(game_id), patch_id)) { activate(game_id, "") }
-        bx.remove_tree(_game_dir(game_id) + "/" + patch_id)
+        if (tx.eq(active_id(game_id), patch_id)) { activate(game_id, ""); }
+        bx.remove_tree(_game_dir(game_id) + "/" + patch_id);
     }
 
     vein _settings() -> stone {
-        forge s = json.load(settings_path)
-        if (!json.is_obj(s)) { s = json.obj() }
-        return s
+        forge s = json.load(settings_path);
+        if (!json.is_obj(s)) { s = json.obj(); }
+        return s;
     }
 
     vein active_id(game_id: obsidian) -> obsidian {
-        return json.gs(json.get(_settings(), "active_patch"), game_id, "")
+        return json.gs(json.get(_settings(), "active_patch"), game_id, "");
     }
 
     vein activate(game_id: obsidian, patch_id: obsidian) -> void {
-        forge s = _settings()
-        forge ap = json.get(s, "active_patch")
+        forge s = _settings();
+        forge ap = json.get(s, "active_patch");
         if (!json.is_obj(ap)) {
-            ap = json.obj()
-            json.put(s, "active_patch", ap)
+            ap = json.obj();
+            json.put(s, "active_patch", ap);
         }
-        json.put_s(ap, game_id, patch_id)
+        json.put_s(ap, game_id, patch_id);
         // lembra o ultimo patch usado, para religar o mesmo depois
         if (tx.len(patch_id) > 0) {
-            forge lp = json.get(s, "last_patch")
+            forge lp = json.get(s, "last_patch");
             if (!json.is_obj(lp)) {
-                lp = json.obj()
-                json.put(s, "last_patch", lp)
+                lp = json.obj();
+                json.put(s, "last_patch", lp);
             }
-            json.put_s(lp, game_id, patch_id)
+            json.put_s(lp, game_id, patch_id);
         }
-        bx.mkdir_p(tx.dir_name(settings_path))
-        json.save(settings_path, s, "  ")
-        _loaded_id = "-"
-        ensure_loaded(game_id)
+        bx.mkdir_p(tx.dir_name(settings_path));
+        json.save(settings_path, s, "  ");
+        _loaded_id = "-";
+        ensure_loaded(game_id);
     }
 
     vein ensure_loaded(game_id: obsidian) -> void {
-        forge id = active_id(game_id)
-        if (tx.eq(id, _loaded_id) && tx.eq(game_id, _loaded_game)) { return }
-        _loaded_id = id
-        _loaded_game = game_id
-        _patch = -1
-        _patch_dir = ""
-        if (tx.len(id) == 0) { return }
-        _patch_dir = _game_dir(game_id) + "/" + id
-        forge p = json.load(_patch_dir + "/patch.json")
-        if (json.is_obj(p)) { _patch = p }
+        forge id = active_id(game_id);
+        if (tx.eq(id, _loaded_id) && tx.eq(game_id, _loaded_game)) { return; }
+        _loaded_id = id;
+        _loaded_game = game_id;
+        _patch = -1;
+        _patch_dir = "";
+        if (tx.len(id) == 0) { return; }
+        _patch_dir = _game_dir(game_id) + "/" + id;
+        forge p = json.load(_patch_dir + "/patch.json");
+        if (json.is_obj(p)) { _patch = p; }
     }
 
     // Usa um patch ja carregado (ex.: testes) sem passar por settings.
     vein use(p: stone, dir: obsidian) -> void {
-        _patch = p
-        _patch_dir = dir
+        _patch = p;
+        _patch_dir = dir;
     }
 
     // Pasta dos scripts do patch ativo, ou "" (patch so de textos / nenhum).
     vein scripts_dir() -> obsidian {
-        if (_patch < 0) { return "" }
-        forge d = json.gs(_patch, "scripts", "")
-        if (tx.len(d) == 0) { return "" }
-        return _patch_dir + "/" + d
+        if (_patch < 0) { return ""; }
+        forge d = json.gs(_patch, "scripts", "");
+        if (tx.len(d) == 0) { return ""; }
+        return _patch_dir + "/" + d;
     }
 
     // Pasta dos videos do patch ativo (NOME.avi), ou "".
     vein video_dir() -> obsidian {
-        if (_patch < 0) { return "" }
-        forge d = json.gs(_patch, "videos", "")
-        if (tx.len(d) == 0) { return "" }
-        return _patch_dir + "/" + d
+        if (_patch < 0) { return ""; }
+        forge d = json.gs(_patch, "videos", "");
+        if (tx.len(d) == 0) { return ""; }
+        return _patch_dir + "/" + d;
     }
 
     // Manifesto das imagens do patch (sprites recortados), ou -1.
-    forge _man: stone = -1
-    forge _man_dir: obsidian = ""
+    forge _man: stone = -1;
+    forge _man_dir: obsidian = "";
     vein manifest() -> stone {
-        if (_patch < 0) { return -1 }
-        forge d = json.gs(_patch, "images_dir", "")
-        if (tx.len(d) == 0) { return -1 }
+        if (_patch < 0) { return -1; }
+        forge d = json.gs(_patch, "images_dir", "");
+        if (tx.len(d) == 0) { return -1; }
         if (!tx.eq(_man_dir, _patch_dir)) {
-            _man_dir = _patch_dir
-            _man = json.load(_patch_dir + "/" + d + "/manifest.json")
-            if (!json.is_obj(_man)) { _man = -1 }
+            _man_dir = _patch_dir;
+            _man = json.load(_patch_dir + "/" + d + "/manifest.json");
+            if (!json.is_obj(_man)) { _man = -1; }
         }
-        return _man
+        return _man;
     }
 
     // Meta de um patch instalado (sem ativar), ou -1.
     vein meta_of(game_id: obsidian, patch_id: obsidian) -> stone {
-        forge p = json.load(_game_dir(game_id) + "/" + patch_id + "/patch.json")
-        if (!json.is_obj(p)) { return -1 }
-        return p
+        forge p = json.load(_game_dir(game_id) + "/" + patch_id + "/patch.json");
+        if (!json.is_obj(p)) { return -1; }
+        return p;
     }
 
     // Patch para religar: o ultimo usado (se ainda instalado), senao o mais recente.
     vein preferred_id(game_id: obsidian) -> obsidian {
-        forge last = json.gs(json.get(_settings(), "last_patch"), game_id, "")
-        if (installed(game_id, last)) { return last }
-        forge best = ""
-        forge subs = bx.list_dir(_game_dir(game_id), 2)
-        forge i = 0
+        forge last = json.gs(json.get(_settings(), "last_patch"), game_id, "");
+        if (installed(game_id, last)) { return last; }
+        forge best = "";
+        forge subs = bx.list_dir(_game_dir(game_id), 2);
+        forge i = 0;
         while (i < ofs_array_len(subs)) {
-            forge sub: obsidian = ofs_array_get(subs, i)
-            i++
-            if (!installed(game_id, sub)) { continue }
+            forge sub: obsidian = ofs_array_get(subs, i);
+            i++;
+            if (!installed(game_id, sub)) { continue; }
             // ids sao "patch_<data>": o maior e o mais recente
-            if (tx.len(best) == 0 || tx.cmp(sub, best) > 0) { best = sub }
+            if (tx.len(best) == 0 || tx.cmp(sub, best) > 0) { best = sub; }
         }
-        return best
+        return best;
     }
 
     vein installed(game_id: obsidian, patch_id: obsidian) -> bool {
-        return tx.len(patch_id) > 0 && bx.exists(_game_dir(game_id) + "/" + patch_id + "/patch.json")
+        return tx.len(patch_id) > 0 && bx.exists(_game_dir(game_id) + "/" + patch_id + "/patch.json");
     }
 
     vein active_meta() -> stone {
-        forge m = json.get(_patch, "meta")
-        if (m < 0) { return json.obj() }
-        return m
+        forge m = json.get(_patch, "meta");
+        if (m < 0) { return json.obj(); }
+        return m;
     }
 
     // Lingua base dos scripts para a qual o patch foi escrito (os addr vem dela).
     vein base_lang() -> obsidian {
-        return json.gs(active_meta(), "base", "en")
+        return json.gs(active_meta(), "base", "en");
     }
 
     // Instrucao com os campos de exibicao trocados (ou a original sem patch).
     vein apply(script_name: obsidian, ins: stone) -> stone {
-        if (_patch < 0) { return ins }
-        forge per = json.get(json.get(_patch, "strings"), tx.upper(tx.basename(script_name)))
-        if (per < 0) { return ins }
-        forge o = json.get(per, tx.num(json.gi(ins, "addr", -1)))
-        if (!json.is_obj(o)) { return ins }
-        forge out = json.clone(ins)
-        forge fields = ["title", "speaker", "text", "options"]
-        forge i = 0
+        if (_patch < 0) { return ins; }
+        forge per = json.get(json.get(_patch, "strings"), tx.upper(tx.basename(script_name)));
+        if (per < 0) { return ins; }
+        forge o = json.get(per, tx.num(json.gi(ins, "addr", -1)));
+        if (!json.is_obj(o)) { return ins; }
+        forge out = json.clone(ins);
+        forge fields = ["title", "speaker", "text", "options"];
+        forge i = 0;
         while (i < 4) {
-            forge k: obsidian = fields[i]
-            forge v = json.get(o, k)
-            if (v >= 0) { json.put(out, k, json.clone(v)) }
-            i++
+            forge k: obsidian = fields[i];
+            forge v = json.get(o, k);
+            if (v >= 0) { json.put(out, k, json.clone(v)); }
+            i++;
         }
-        return out
+        return out;
     }
 
     // Caminho absoluto de uma imagem substituta, ou "" (chaves como "FG200.webp").
     // sprite: procura tambem em <images_dir>/sprites (imagens recortadas com mascara).
     vein image_override_kind(file_name: obsidian, sprite: bool) -> obsidian {
-        if (_patch < 0) { return "" }
-        forge d = json.gs(_patch, "images_dir", "")
+        if (_patch < 0) { return ""; }
+        forge d = json.gs(_patch, "images_dir", "");
         if (tx.len(d) > 0) {
-            forge base = _patch_dir + "/" + d + "/"
+            forge base = _patch_dir + "/" + d + "/";
             // os PNG convertidos se chamam NOME.png, com NOME em maiusculas
-            if (sprite && bx.exists(base + "sprites/" + file_name)) { return base + "sprites/" + file_name }
-            if (bx.exists(base + file_name)) { return base + file_name }
+            if (sprite && bx.exists(base + "sprites/" + file_name)) { return base + "sprites/" + file_name; }
+            if (bx.exists(base + file_name)) { return base + file_name; }
         }
-        return image_override(file_name)
+        return image_override(file_name);
     }
 
     vein image_override(file_name: obsidian) -> obsidian {
-        if (_patch < 0) { return "" }
-        forge want = tx.upper(file_name)
-        forge c = json.first(json.get(_patch, "images"))
+        if (_patch < 0) { return ""; }
+        forge want = tx.upper(file_name);
+        forge c = json.first(json.get(_patch, "images"));
         while (c >= 0) {
             if (tx.eq(tx.upper(json.key(c)), want)) {
-                forge p = _patch_dir + "/" + json.sval(c)
-                if (bx.exists(p)) { return p }
-                return ""
+                forge p = _patch_dir + "/" + json.sval(c);
+                if (bx.exists(p)) { return p; }
+                return "";
             }
-            c = json.next(c)
+            c = json.next(c);
         }
-        return ""
+        return "";
     }
 
     // Grava um patch inicial com todas as strings de exibicao (para tradutores).
     // scripts_dir: pasta dos scripts JSON da lingua base. Devolve o numero de entradas.
     vein export_template(game_id: obsidian, scripts_dir: obsidian, out_path: obsidian, lang: obsidian) -> stone {
-        forge strings = json.obj()
-        forge n = 0
-        forge files = bx.list_dir(scripts_dir, 1)
-        forge fields = ["title", "speaker", "text", "options"]
-        forge i = 0
+        forge strings = json.obj();
+        forge n = 0;
+        forge files = bx.list_dir(scripts_dir, 1);
+        forge fields = ["title", "speaker", "text", "options"];
+        forge i = 0;
         while (i < ofs_array_len(files)) {
-            forge f: obsidian = ofs_array_get(files, i)
-            i++
-            if (!tx.eq(tx.extension(f), "json")) { continue }
-            forge m = json.mark()
-            forge j = json.load(scripts_dir + "/" + f)
+            forge f: obsidian = ofs_array_get(files, i);
+            i++;
+            if (!tx.eq(tx.extension(f), "json")) { continue; }
+            forge m = json.mark();
+            forge j = json.load(scripts_dir + "/" + f);
             if (!json.is_obj(j)) {
-                json.release(m)
-                continue
+                json.release(m);
+                continue;
             }
-            forge per = json.obj()
-            forge ins = json.first(json.get(j, "instructions"))
+            forge per = json.obj();
+            forge ins = json.first(json.get(j, "instructions"));
             while (ins >= 0) {
-                forge e = json.obj()
-                forge k = 0
+                forge e = json.obj();
+                forge k = 0;
                 while (k < 4) {
-                    forge key: obsidian = fields[k]
-                    forge v = json.get(ins, key)
+                    forge key: obsidian = fields[k];
+                    forge v = json.get(ins, key);
                     if (v >= 0 && !(tx.eq(key, "speaker") && tx.len(json.sval(v)) == 0)) {
-                        json.put(e, key, json.clone(v))
+                        json.put(e, key, json.clone(v));
                     }
-                    k++
+                    k++;
                 }
                 if (json.count(e) > 0) {
-                    json.put(per, tx.num(json.gi(ins, "addr", -1)), e)
-                    n++
+                    json.put(per, tx.num(json.gi(ins, "addr", -1)), e);
+                    n++;
                 }
-                ins = json.next(ins)
+                ins = json.next(ins);
             }
-            if (json.count(per) > 0) { json.put(strings, tx.basename(f), per) }
+            if (json.count(per) > 0) { json.put(strings, tx.basename(f), per); }
             // nao libera m: 'per' vive dentro de 'strings'
         }
-        forge out = json.obj()
-        forge meta = json.obj()
-        json.put_s(meta, "game", game_id)
-        json.put_s(meta, "lang", "xx")
-        json.put_s(meta, "author", "")
-        json.put_s(meta, "version", "0.1")
-        json.put_s(meta, "base", lang)
-        json.put(out, "meta", meta)
-        json.put(out, "strings", strings)
-        json.put(out, "images", json.obj())
-        bx.mkdir_p(tx.dir_name(out_path))
-        json.save(out_path, out, "  ")
-        return n
+        forge out = json.obj();
+        forge meta = json.obj();
+        json.put_s(meta, "game", game_id);
+        json.put_s(meta, "lang", "xx");
+        json.put_s(meta, "author", "");
+        json.put_s(meta, "version", "0.1");
+        json.put_s(meta, "base", lang);
+        json.put(out, "meta", meta);
+        json.put(out, "strings", strings);
+        json.put(out, "images", json.obj());
+        bx.mkdir_p(tx.dir_name(out_path));
+        json.save(out_path, out, "  ");
+        return n;
     }
 }

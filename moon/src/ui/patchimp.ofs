@@ -25,515 +25,515 @@ attach {F:../core/inno.ofs}
 attach {avi}
 
 namespace pim {
-    forge busy: bool = false
-    forge label: obsidian = ""
-    forge pct: stone = 0
-    forge error: obsidian = ""
-    forge done_id: obsidian = ""        // id do patch instalado no ultimo trabalho
+    forge busy: bool = false;
+    forge label: obsidian = "";
+    forge pct: stone = 0;
+    forge error: obsidian = "";
+    forge done_id: obsidian = "";        // id do patch instalado no ultimo trabalho
 
-    forge _stage: stone = 0             // 0 inicio, 1 extraindo, 2 abrir, 3 scripts, 4 imagens, 5 final
-    forge _src: obsidian = ""
-    forge _gid: obsidian = ""
-    forge _gsrc: obsidian = ""          // pasta original do jogo (para comparar imagens)
-    forge _tmp: obsidian = ""
-    forge _pack: obsidian = ""          // caminho do pacote do patch (sem .lst)
-    forge _pdir: obsidian = ""
-    forge _pid: obsidian = ""
-    forge _name: obsidian = ""
-    forge _kika: bool = false
-    forge _pk: stone = -1
-    forge _mk: stone = -1
-    forge _items: Array<obsidian> = []
-    forge _pos: stone = 0
-    forge _man: stone = -1
-    forge _nimg: stone = 0
-    forge _nscr: stone = 0
-    forge _vids: Array<stone> = []      // entradas do instalador que podem ser videos
-    forge _vi: stone = 0
-    forge _vbusy: bool = false
-    forge _nvid: stone = 0
+    forge _stage: stone = 0;             // 0 inicio, 1 extraindo, 2 abrir, 3 scripts, 4 imagens, 5 final
+    forge _src: obsidian = "";
+    forge _gid: obsidian = "";
+    forge _gsrc: obsidian = "";          // pasta original do jogo (para comparar imagens)
+    forge _tmp: obsidian = "";
+    forge _pack: obsidian = "";          // caminho do pacote do patch (sem .lst)
+    forge _pdir: obsidian = "";
+    forge _pid: obsidian = "";
+    forge _name: obsidian = "";
+    forge _kika: bool = false;
+    forge _pk: stone = -1;
+    forge _mk: stone = -1;
+    forge _items: Array<obsidian> = [];
+    forge _pos: stone = 0;
+    forge _man: stone = -1;
+    forge _nimg: stone = 0;
+    forge _nscr: stone = 0;
+    forge _vids: Array<stone> = [];      // entradas do instalador que podem ser videos
+    forge _vi: stone = 0;
+    forge _vbusy: bool = false;
+    forge _nvid: stone = 0;
 
     // ── fontes ───────────────────────────────────────────────────────────
     vein _is_game_pack(base: obsidian) -> bool {
-        forge u = tx.upper(base)
-        return tx.eq(u, "MOON_ENG") || tx.eq(u, "MOON_JP") || tx.eq(u, "MOON") || tx.eq(u, "PS0") || tx.eq(u, "PS1")
+        forge u = tx.upper(base);
+        return tx.eq(u, "MOON_ENG") || tx.eq(u, "MOON_JP") || tx.eq(u, "MOON") || tx.eq(u, "PS0") || tx.eq(u, "PS1");
     }
 
     // Pacote de patch dentro de uma pasta: um <NOME>.lst com <NOME> ao lado que nao seja do jogo.
     vein pack_in_dir(dir: obsidian) -> obsidian {
-        forge fs = bx.list_dir(dir, 1)
-        forge found = ""
-        forge i = 0
+        forge fs = bx.list_dir(dir, 1);
+        forge found = "";
+        forge i = 0;
         while (i < ofs_array_len(fs)) {
-            forge f: obsidian = ofs_array_get(fs, i)
+            forge f: obsidian = ofs_array_get(fs, i);
             if (tx.eq(tx.lower(tx.extension(f)), "lst")) {
-                forge b = tx.basename(f)
+                forge b = tx.basename(f);
                 if (!_is_game_pack(b) && bx.exists(dir + "/" + b)) {
                     // preferir o que parece patch de traducao
-                    if (tx.len(found) == 0 || tx.find(tx.upper(b), 45, 0) >= 0) { found = dir + "/" + b }
+                    if (tx.len(found) == 0 || tx.find(tx.upper(b), 45, 0) >= 0) { found = dir + "/" + b; }
                 }
             }
-            i++
+            i++;
         }
-        return found
+        return found;
     }
 
     vein _has(s: obsidian, sub: obsidian) -> bool {
-        forge n = tx.len(s)
-        forge m = tx.len(sub)
-        forge i = 0
+        forge n = tx.len(s);
+        forge m = tx.len(sub);
+        forge i = 0;
         while (i + m <= n) {
-            if (tx.eq(tx.sub(s, i, m), sub)) { return true }
-            i++
+            if (tx.eq(tx.sub(s, i, m), sub)) { return true; }
+            i++;
         }
-        return false
+        return false;
     }
 
     // Nome de patch PT-BR (Kikachan: MOON-Patch-PT-BR-*.exe, pacote MOON_PT-BR)?
     vein _is_ptbr(name: obsidian) -> bool {
-        forge u = tx.upper(name)
-        return _has(u, "PT-BR") || _has(u, "PT_BR") || _has(u, "PTBR")
+        forge u = tx.upper(name);
+        return _has(u, "PT-BR") || _has(u, "PT_BR") || _has(u, "PTBR");
     }
 
     // Arquivo/pasta que o importador aceita?
     vein accepts(path: obsidian) -> bool {
-        if (bx.is_dir(path)) { return tx.len(pack_in_dir(path)) > 0 }
-        return tx.eq(tx.lower(tx.extension(path)), "exe")
+        if (bx.is_dir(path)) { return tx.len(pack_in_dir(path)) > 0; }
+        return tx.eq(tx.lower(tx.extension(path)), "exe");
     }
 
     // ── texto ────────────────────────────────────────────────────────────
     // Simbolo ASCII -> letra acentuada (fonte Kika-Gothic do patch PT-BR). 0 = sem troca.
     vein _kika_cp(c: stone) -> stone {
-        if (c == 35) { return 224 }      // # à
-        if (c == 36) { return 225 }      // $ á
-        if (c == 37) { return 233 }      // % é
-        if (c == 38) { return 237 }      // & í
-        if (c == 43) { return 243 }      // + ó
-        if (c == 47) { return 245 }      // / õ
-        if (c == 61) { return 193 }      // = Á
-        if (c == 64) { return 201 }      // @ É
-        if (c == 91) { return 234 }      // [ ê
-        if (c == 92) { return 231 }      // \ ç
-        if (c == 94) { return 250 }      // ^ ú
-        if (c == 96) { return 218 }      // ` Ú
-        if (c == 123) { return 244 }     // { ô
-        if (c == 124) { return 231 }     // | ç
-        if (c == 125) { return 226 }     // } â
-        if (c == 126) { return 227 }     // ~ ã
-        return 0
+        if (c == 35) { return 224; }      // # à
+        if (c == 36) { return 225; }      // $ á
+        if (c == 37) { return 233; }      // % é
+        if (c == 38) { return 237; }      // & í
+        if (c == 43) { return 243; }      // + ó
+        if (c == 47) { return 245; }      // / õ
+        if (c == 61) { return 193; }      // = Á
+        if (c == 64) { return 201; }      // @ É
+        if (c == 91) { return 234; }      // [ ê
+        if (c == 92) { return 231; }      // \ ç
+        if (c == 94) { return 250; }      // ^ ú
+        if (c == 96) { return 218; }      // ` Ú
+        if (c == 123) { return 244; }     // { ô
+        if (c == 124) { return 231; }     // | ç
+        if (c == 125) { return 226; }     // } â
+        if (c == 126) { return 227; }     // ~ ã
+        return 0;
     }
 
     vein kika_text(s: obsidian) -> obsidian {
-        forge n = tx.len(s)
-        forge p = s as stone
-        forge hit = false
-        forge i = 0
+        forge n = tx.len(s);
+        forge p = s as stone;
+        forge hit = false;
+        forge i = 0;
         while (i < n) {
             if (_kika_cp(bx.gb(p, i)) != 0) {
-                hit = true
-                break
+                hit = true;
+                break;
             }
-            i++
+            i++;
         }
-        if (!hit) { return s }
-        forge b = sb.new()
-        i = 0
+        if (!hit) { return s; }
+        forge b = sb.new();
+        i = 0;
         while (i < n) {
-            forge c = bx.gb(p, i)
-            forge cp = _kika_cp(c)
-            if (cp != 0) { tx.utf8(b, cp) } else { sb.byte(b, c) }
-            i++
+            forge c = bx.gb(p, i);
+            forge cp = _kika_cp(c);
+            if (cp != 0) { tx.utf8(b, cp); } else { sb.byte(b, c); }
+            i++;
         }
-        forge out = sb.str(b)
-        sb.drop(b)
-        return out
+        forge out = sb.str(b);
+        sb.drop(b);
+        return out;
     }
 
     vein _kika_field(o: stone, k: obsidian) -> void {
-        forge v = json.get(o, k)
-        if (v < 0) { return }
+        forge v = json.get(o, k);
+        if (v < 0) { return; }
         if (json.is_str(v)) {
-            json.put(o, k, json.str(kika_text(json.sval(v))))
-            return
+            json.put(o, k, json.str(kika_text(json.sval(v))));
+            return;
         }
         if (json.is_arr(v)) {
-            forge a = json.arr()
-            forge c = json.first(v)
+            forge a = json.arr();
+            forge c = json.first(v);
             while (c >= 0) {
-                if (json.is_str(c)) { json.push(a, json.str(kika_text(json.sval(c)))) } else { json.push(a, json.clone(c)) }
-                c = json.next(c)
+                if (json.is_str(c)) { json.push(a, json.str(kika_text(json.sval(c)))); } else { json.push(a, json.clone(c)); }
+                c = json.next(c);
             }
-            json.put(o, k, a)
+            json.put(o, k, a);
         }
     }
 
     // Converte um script do pacote do patch (com a troca dos acentos).
     vein _script_one(n2: obsidian) -> bool {
-        forge m = json.mark()
-        forge ins = tm.script_from_pack(_pk, n2)
-        forge ok = false
+        forge m = json.mark();
+        forge ins = tm.script_from_pack(_pk, n2);
+        forge ok = false;
         if (ins >= 0) {
             if (_kika) {
-                forge c = json.first(ins)
+                forge c = json.first(ins);
                 while (c >= 0) {
-                    _kika_field(c, "text")
-                    _kika_field(c, "speaker")
-                    _kika_field(c, "title")
-                    _kika_field(c, "options")
-                    c = json.next(c)
+                    _kika_field(c, "text");
+                    _kika_field(c, "speaker");
+                    _kika_field(c, "title");
+                    _kika_field(c, "options");
+                    c = json.next(c);
                 }
             }
-            forge b = sb.new()
-            tm.instructions_to_json(b, n2, ins)
-            sb.write(b, _pdir + "/scripts/" + tx.basename(n2) + ".json")
-            sb.drop(b)
-            ok = true
+            forge b = sb.new();
+            tm.instructions_to_json(b, n2, ins);
+            sb.write(b, _pdir + "/scripts/" + tx.basename(n2) + ".json");
+            sb.drop(b);
+            ok = true;
         }
-        json.release(m)
-        return ok
+        json.release(m);
+        return ok;
     }
 
     // ── imagens ──────────────────────────────────────────────────────────
     // nome da entrada (com extensao) de uma imagem-base no pacote, ou ""
     vein _img_entry(pk: stone, base: obsidian) -> obsidian {
-        if (tm.pack_has(pk, base + ".TGF")) { return base + ".TGF" }
-        if (tm.pack_has(pk, base + ".BMP")) { return base + ".BMP" }
-        return ""
+        if (tm.pack_has(pk, base + ".TGF")) { return base + ".TGF"; }
+        if (tm.pack_has(pk, base + ".BMP")) { return base + ".BMP"; }
+        return "";
     }
 
     vein _same_bytes(a: stone, b: stone, n: stone) -> bool {
-        forge q = 0
+        forge q = 0;
         while (q + 8 <= n) {
-            forge pa: *stone = (a + q) as *stone
-            forge pb2: *stone = (b + q) as *stone
-            forge va = 0
-            forge vb = 0
+            forge pa: *stone = (a + q) as *stone;
+            forge pb2: *stone = (b + q) as *stone;
+            forge va = 0;
+            forge vb = 0;
             fracture {
                 va = *pa;
                 vb = *pb2;
             }
-            if (va != vb) { return false }
-            q = q + 8
+            if (va != vb) { return false; }
+            q = q + 8;
         }
         while (q < n) {
-            if (bx.gb(a, q) != bx.gb(b, q)) { return false }
-            q++
+            if (bx.gb(a, q) != bx.gb(b, q)) { return false; }
+            q++;
         }
-        return true
+        return true;
     }
 
     // A imagem-base (ou a mascara/variante ligada a ela) mudou em relacao ao jogo?
     vein _base_changed(base: obsidian) -> bool {
-        if (_mk < 0) { return true }
-        forge rel: Array<obsidian> = [base]
+        if (_mk < 0) { return true; }
+        forge rel: Array<obsidian> = [base];
         if (tx.starts(base, "CG_")) {
-            ofs_array_push(rel, "CM_" + tx.sub(base, 3, tx.len(base) - 3))
+            ofs_array_push(rel, "CM_" + tx.sub(base, 3, tx.len(base) - 3));
         } else {
-            ofs_array_push(rel, "CM_" + base)
-            ofs_array_push(rel, "CG_" + base)
+            ofs_array_push(rel, "CM_" + base);
+            ofs_array_push(rel, "CG_" + base);
         }
-        forge i = 0
+        forge i = 0;
         while (i < ofs_array_len(rel)) {
-            forge r: obsidian = ofs_array_get(rel, i)
-            i++
-            forge ep = _img_entry(_pk, r)
-            forge em = _img_entry(_mk, r)
-            if (tx.len(ep) == 0 && tx.len(em) == 0) { continue }
-            if (!tx.eq(ep, em)) { return true }
-            forge da = tm.pack_read(_pk, ep)
-            forge na = bx.last_len
-            forge db = tm.pack_read(_mk, em)
-            forge nb = bx.last_len
-            forge same = na == nb && da != 0 && db != 0 && _same_bytes(da, db, na)
-            bx.free(da)
-            bx.free(db)
-            if (!same) { return true }
+            forge r: obsidian = ofs_array_get(rel, i);
+            i++;
+            forge ep = _img_entry(_pk, r);
+            forge em = _img_entry(_mk, r);
+            if (tx.len(ep) == 0 && tx.len(em) == 0) { continue; }
+            if (!tx.eq(ep, em)) { return true; }
+            forge da = tm.pack_read(_pk, ep);
+            forge na = bx.last_len;
+            forge db = tm.pack_read(_mk, em);
+            forge nb = bx.last_len;
+            forge same = na == nb && da != 0 && db != 0 && _same_bytes(da, db, na);
+            bx.free(da);
+            bx.free(db);
+            if (!same) { return true; }
         }
-        return false
+        return false;
     }
 
     // ── trabalho ─────────────────────────────────────────────────────────
     // gid: id do jogo; gsrc: pasta original do jogo (pode nao existir mais);
     // tmp: pasta temporaria do app; patches_root: files/patches.
     vein start(src: obsidian, gid: obsidian, gsrc: obsidian, tmp: obsidian, patches_root: obsidian, stamp: stone) -> bool {
-        if (busy) { return false }
-        error = ""
-        done_id = ""
-        _src = src
-        _gid = gid
-        _gsrc = gsrc
-        _tmp = tmp + "/patch_import"
-        _pid = "patch_" + tx.num(stamp)
-        _pdir = patches_root + "/" + gid + "/" + _pid
-        _name = tx.basename(tx.file_name(src))
-        _kika = _is_ptbr(_name)
-        _pk = -1
-        _mk = -1
-        _pos = 0
-        _nimg = 0
-        _nscr = 0
-        _vids = []
-        _vi = 0
-        _vbusy = false
-        _nvid = 0
-        pct = 0
-        bx.remove_tree(_tmp)
-        bx.mkdir_p(_tmp)
-        _stage = 0
-        busy = true
-        label = tr("pim_abrindo")
-        oal.set_animating(true)
-        return true
+        if (busy) { return false; }
+        error = "";
+        done_id = "";
+        _src = src;
+        _gid = gid;
+        _gsrc = gsrc;
+        _tmp = tmp + "/patch_import";
+        _pid = "patch_" + tx.num(stamp);
+        _pdir = patches_root + "/" + gid + "/" + _pid;
+        _name = tx.basename(tx.file_name(src));
+        _kika = _is_ptbr(_name);
+        _pk = -1;
+        _mk = -1;
+        _pos = 0;
+        _nimg = 0;
+        _nscr = 0;
+        _vids = [];
+        _vi = 0;
+        _vbusy = false;
+        _nvid = 0;
+        pct = 0;
+        bx.remove_tree(_tmp);
+        bx.mkdir_p(_tmp);
+        _stage = 0;
+        busy = true;
+        label = tr("pim_abrindo");
+        oal.set_animating(true);
+        return true;
     }
 
     vein _fail(msg: obsidian) -> bool {
-        error = msg
-        lz.abort()
-        bx.remove_tree(_tmp)
-        bx.remove_tree(_pdir)
-        busy = false
-        oal.set_animating(false)
-        oal.toast(tr("patch_invalido") + ": " + msg)
-        return true
+        error = msg;
+        lz.abort();
+        bx.remove_tree(_tmp);
+        bx.remove_tree(_pdir);
+        busy = false;
+        oal.set_animating(false);
+        oal.toast(tr("patch_invalido") + ": " + msg);
+        return true;
     }
 
     vein cancel() -> void {
-        if (!busy) { return }
-        lz.abort()
-        bx.remove_tree(_tmp)
-        bx.remove_tree(_pdir)
-        busy = false
-        oal.set_animating(false)
-        oal.toast(tr("imp_cancelado"))
+        if (!busy) { return; }
+        lz.abort();
+        bx.remove_tree(_tmp);
+        bx.remove_tree(_pdir);
+        busy = false;
+        oal.set_animating(false);
+        oal.toast(tr("imp_cancelado"));
     }
 
     // ── videos ───────────────────────────────────────────────────────────
     vein _dur_us(path: obsidian) -> stone {
-        forge v = avi.open(path)
-        if (v < 0) { return -1 }
-        forge d = avi.frames(v) * avi.us_per_frame(v)
-        avi.close(v)
-        return d
+        forge v = avi.open(path);
+        if (v < 0) { return -1; }
+        forge d = avi.frames(v) * avi.us_per_frame(v);
+        avi.close(v);
+        return d;
     }
 
     // Nome (sem extensao) do video do jogo com duracao mais proxima.
     vein _video_name(dur: stone) -> obsidian {
-        forge best = ""
-        forge best_d = -1
+        forge best = "";
+        forge best_d = -1;
         if (tx.len(_gsrc) > 0) {
-            forge fs = bx.list_dir(_gsrc + "/snd", 1)
-            forge i = 0
+            forge fs = bx.list_dir(_gsrc + "/snd", 1);
+            forge i = 0;
             while (i < ofs_array_len(fs)) {
-                forge f: obsidian = ofs_array_get(fs, i)
-                i++
-                if (!tx.eq(tx.lower(tx.extension(f)), "avi")) { continue }
-                forge d = _dur_us(_gsrc + "/snd/" + f)
-                if (d <= 0) { continue }
-                forge diff = d - dur
-                if (diff < 0) { diff = 0 - diff }
+                forge f: obsidian = ofs_array_get(fs, i);
+                i++;
+                if (!tx.eq(tx.lower(tx.extension(f)), "avi")) { continue; }
+                forge d = _dur_us(_gsrc + "/snd/" + f);
+                if (d <= 0) { continue; }
+                forge diff = d - dur;
+                if (diff < 0) { diff = 0 - diff; }
                 if (best_d < 0 || diff < best_d) {
-                    best_d = diff
-                    best = tx.lower(tx.basename(f))
+                    best_d = diff;
+                    best = tx.lower(tx.basename(f));
                 }
             }
         }
-        if (tx.ends(best, "_jp")) { best = tx.sub(best, 0, tx.len(best) - 3) }
+        if (tx.ends(best, "_jp")) { best = tx.sub(best, 0, tx.len(best) - 3); }
         // sem a pasta do jogo: os dois videos do MOON. (abertura ~111 s, inicio ~149 s)
         if (tx.len(best) == 0 || best_d > dur / 20) {
-            best = "op"
-            if (dur > 130000000) { best = "start" }
+            best = "op";
+            if (dur > 130000000) { best = "start"; }
         }
-        return best
+        return best;
     }
 
     vein _video_step() -> bool {
         if (_vbusy) {
-            forge r = lz.step_ms(14)
+            forge r = lz.step_ms(14);
             if (r < 0) {
                 // video ruim nao impede o patch
-                tm._log("patch: video ignorado: " + lz.error)
-                _vbusy = false
-                _vi++
-                return false
+                tm._log("patch: video ignorado: " + lz.error);
+                _vbusy = false;
+                _vi++;
+                return false;
             }
-            label = tr("imp_video") + " " + tx.num(_vi + 1) + "/" + tx.num(ofs_array_len(_vids)) + " · " + lib.human_size(lz.out_total)
-            if (r == 0) { return false }
-            _vbusy = false
-            forge tmpv = _tmp + "/video.avi"
-            forge v = avi.open(tmpv)
+            label = tr("imp_video") + " " + tx.num(_vi + 1) + "/" + tx.num(ofs_array_len(_vids)) + " · " + lib.human_size(lz.out_total);
+            if (r == 0) { return false; }
+            _vbusy = false;
+            forge tmpv = _tmp + "/video.avi";
+            forge v = avi.open(tmpv);
             if (v >= 0) {
-                forge okv = avi.supported(v)
-                forge d = avi.frames(v) * avi.us_per_frame(v)
-                avi.close(v)
+                forge okv = avi.supported(v);
+                forge d = avi.frames(v) * avi.us_per_frame(v);
+                avi.close(v);
                 if (okv && d > 0) {
-                    bx.mkdir_p(_pdir + "/snd")
-                    forge nm = _video_name(d)
-                    bx.move(tmpv, _pdir + "/snd/" + nm + ".avi")
-                    _nvid++
-                    tm._log("patch: video " + nm + ".avi")
+                    bx.mkdir_p(_pdir + "/snd");
+                    forge nm = _video_name(d);
+                    bx.move(tmpv, _pdir + "/snd/" + nm + ".avi");
+                    _nvid++;
+                    tm._log("patch: video " + nm + ".avi");
                 }
             }
-            bx.delete(tmpv)
-            _vi++
-            return false
+            bx.delete(tmpv);
+            _vi++;
+            return false;
         }
         if (_vi >= ofs_array_len(_vids)) {
-            _stage = 2
-            return false
+            _stage = 2;
+            return false;
         }
         if (!inno.begin(ofs_array_get(_vids, _vi), _tmp + "/video.avi")) {
-            _vi++
-            return false
+            _vi++;
+            return false;
         }
-        _vbusy = true
-        return false
+        _vbusy = true;
+        return false;
     }
 
     // .lst valido? (contagem XOR 0xCCCCCCCC e 44 bytes por entrada)
     vein _looks_lst(path: obsidian) -> bool {
-        forge b = bx.read_file(path)
-        forge n = bx.last_len
+        forge b = bx.read_file(path);
+        forge n = bx.last_len;
         if (b == 0 || n < 48) {
-            bx.free(b)
-            return false
+            bx.free(b);
+            return false;
         }
-        forge cnt = bx.u32(b, 0) ^ 3435973836
-        bx.free(b)
-        return cnt > 0 && cnt < 100000 && 4 + cnt * 44 == n
+        forge cnt = bx.u32(b, 0) ^ 3435973836;
+        bx.free(b);
+        return cnt > 0 && cnt < 100000 && 4 + cnt * 44 == n;
     }
 
     // Um passo por quadro. Devolve true quando terminou (bem ou mal) neste passo.
     vein step() -> bool {
-        if (!busy) { return false }
+        if (!busy) { return false; }
         if (_stage == 0) {
             if (bx.is_dir(_src)) {
-                _pack = pack_in_dir(_src)
-                if (tx.len(_pack) == 0) { return _fail(tr("pim_sem_pacote")) }
-                if (!_kika) { _kika = _is_ptbr(tx.file_name(_pack)) }
-                _stage = 2
-                return false
+                _pack = pack_in_dir(_src);
+                if (tx.len(_pack) == 0) { return _fail(tr("pim_sem_pacote")); }
+                if (!_kika) { _kika = _is_ptbr(tx.file_name(_pack)); }
+                _stage = 2;
+                return false;
             }
             // instalador: acha o .lst (arquivo pequeno) e o pacote (o maior)
-            if (!inno.open(_src, _tmp)) { return _fail(inno.error) }
-            forge big = -1
-            forge lst = -1
-            forge i = 0
+            if (!inno.open(_src, _tmp)) { return _fail(inno.error); }
+            forge big = -1;
+            forge lst = -1;
+            forge i = 0;
             while (i < inno.count()) {
-                forge sz = inno.size(i)
-                if (big < 0 || sz > inno.size(big)) { big = i }
+                forge sz = inno.size(i);
+                if (big < 0 || sz > inno.size(big)) { big = i; }
                 if (lst < 0 && sz >= 48 && sz < 4194304 && (sz - 4) % 44 == 0) {
-                    forge tp = _tmp + "/e" + tx.num(i)
+                    forge tp = _tmp + "/e" + tx.num(i);
                     if (inno.extract_now(i, tp) && _looks_lst(tp)) {
-                        lst = i
+                        lst = i;
                     } else {
-                        bx.delete(tp)
+                        bx.delete(tp);
                     }
                 }
-                i++
+                i++;
             }
-            if (lst < 0 || big < 0) { return _fail(tr("pim_sem_pacote")) }
+            if (lst < 0 || big < 0) { return _fail(tr("pim_sem_pacote")); }
             // outros arquivos grandes podem ser os videos traduzidos
-            forge j = 0
+            forge j = 0;
             while (j < inno.count()) {
-                if (j != big && j != lst && inno.size(j) > 4194304 && inno.size(j) < 1073741824) { ofs_array_push(_vids, j) }
-                j++
+                if (j != big && j != lst && inno.size(j) > 4194304 && inno.size(j) < 1073741824) { ofs_array_push(_vids, j); }
+                j++;
             }
-            _pack = _tmp + "/PATCH"
-            bx.copy_file(_tmp + "/e" + tx.num(lst), _pack + ".lst")
-            bx.delete(_tmp + "/e" + tx.num(lst))
-            if (!inno.begin(big, _pack)) { return _fail(inno.error) }
-            _stage = 1
-            return false
+            _pack = _tmp + "/PATCH";
+            bx.copy_file(_tmp + "/e" + tx.num(lst), _pack + ".lst");
+            bx.delete(_tmp + "/e" + tx.num(lst));
+            if (!inno.begin(big, _pack)) { return _fail(inno.error); }
+            _stage = 1;
+            return false;
         }
         if (_stage == 1) {
-            forge r = lz.step_ms(14)
-            if (r < 0) { return _fail(lz.error) }
-            pct = lz.pct() / 3
-            label = tr("pim_extraindo") + " " + lib.human_size(lz.out_total) + " / " + lib.human_size(lz.out_size)
-            if (r == 1) { _stage = 6 }
-            return false
+            forge r = lz.step_ms(14);
+            if (r < 0) { return _fail(lz.error); }
+            pct = lz.pct() / 3;
+            label = tr("pim_extraindo") + " " + lib.human_size(lz.out_total) + " / " + lib.human_size(lz.out_size);
+            if (r == 1) { _stage = 6; }
+            return false;
         }
-        if (_stage == 6) { return _video_step() }
+        if (_stage == 6) { return _video_step(); }
         if (_stage == 2) {
-            if (!imp.sjis_ok) { imp.sjis_ok = tm.load_sjis(imp.sjis_path) }
-            if (!imp.sjis_ok) { return _fail("sjis932.bin") }
-            _pk = tm.pack_open(_pack)
-            if (_pk < 0) { return _fail(tr("pim_sem_pacote")) }
-            _items = tm.script_names(_pk)
-            if (ofs_array_len(_items) == 0 || !tm.pack_has(_pk, "INIT.SNX")) { return _fail(tr("pim_nao_moon")) }
-            _mk = -1
-            if (tx.len(_gsrc) > 0 && tx.len(tm.main_pack(_gsrc)) > 0) { _mk = tm.pack_open(tm.main_pack(_gsrc)) }
-            bx.mkdir_p(_pdir + "/scripts")
-            bx.mkdir_p(_pdir + "/images/sprites")
-            _pos = 0
-            _stage = 3
-            return false
+            if (!imp.sjis_ok) { imp.sjis_ok = tm.load_sjis(imp.sjis_path); }
+            if (!imp.sjis_ok) { return _fail("sjis932.bin"); }
+            _pk = tm.pack_open(_pack);
+            if (_pk < 0) { return _fail(tr("pim_sem_pacote")); }
+            _items = tm.script_names(_pk);
+            if (ofs_array_len(_items) == 0 || !tm.pack_has(_pk, "INIT.SNX")) { return _fail(tr("pim_nao_moon")); }
+            _mk = -1;
+            if (tx.len(_gsrc) > 0 && tx.len(tm.main_pack(_gsrc)) > 0) { _mk = tm.pack_open(tm.main_pack(_gsrc)); }
+            bx.mkdir_p(_pdir + "/scripts");
+            bx.mkdir_p(_pdir + "/images/sprites");
+            _pos = 0;
+            _stage = 3;
+            return false;
         }
         if (_stage == 3) {
-            forge n = ofs_array_len(_items)
-            forge k = 0
+            forge n = ofs_array_len(_items);
+            forge k = 0;
             while (k < 4 && _pos < n) {
-                if (_script_one(ofs_array_get(_items, _pos))) { _nscr++ }
-                _pos++
-                k++
+                if (_script_one(ofs_array_get(_items, _pos))) { _nscr++; }
+                _pos++;
+                k++;
             }
-            pct = 33 + (_pos * 17) / (n + 1)
-            label = tr("imp_scripts") + " " + tx.num(_pos) + "/" + tx.num(n)
+            pct = 33 + (_pos * 17) / (n + 1);
+            label = tr("imp_scripts") + " " + tx.num(_pos) + "/" + tx.num(n);
             if (_pos >= n) {
-                _items = tm.image_bases(_pk)
-                _pos = 0
-                _man = json.obj()
-                _stage = 4
+                _items = tm.image_bases(_pk);
+                _pos = 0;
+                _man = json.obj();
+                _stage = 4;
             }
-            return false
+            return false;
         }
         if (_stage == 4) {
-            forge ni = ofs_array_len(_items)
-            forge t0 = lz._now_ms()
+            forge ni = ofs_array_len(_items);
+            forge t0 = lz._now_ms();
             while (_pos < ni && lz._now_ms() - t0 < 14) {
-                forge b: obsidian = ofs_array_get(_items, _pos)
-                _pos++
-                if (tx.starts(b, "CM_")) { continue }
+                forge b: obsidian = ofs_array_get(_items, _pos);
+                _pos++;
+                if (tx.starts(b, "CM_")) { continue; }
                 if (_base_changed(b)) {
-                    tm.convert_image_one(_pk, _man, _pdir + "/images", _pdir + "/images/sprites", b)
-                    _nimg++
-                    break                       // converter e lento: um por quadro
+                    tm.convert_image_one(_pk, _man, _pdir + "/images", _pdir + "/images/sprites", b);
+                    _nimg++;
+                    break;                       // converter e lento: um por quadro
                 }
             }
-            pct = 50 + (_pos * 48) / (ni + 1)
-            label = tr("imp_imagens") + " " + tx.num(_pos) + "/" + tx.num(ni) + " · " + tx.num(_nimg) + " " + tr("pim_alteradas")
+            pct = 50 + (_pos * 48) / (ni + 1);
+            label = tr("imp_imagens") + " " + tx.num(_pos) + "/" + tx.num(ni) + " · " + tx.num(_nimg) + " " + tr("pim_alteradas");
             if (_pos >= ni) {
-                json.save(_pdir + "/images/manifest.json", _man, "  ")
-                _stage = 5
+                json.save(_pdir + "/images/manifest.json", _man, "  ");
+                _stage = 5;
             }
-            return false
+            return false;
         }
         // final
-        forge p = json.obj()
-        forge meta = json.obj()
-        json.put_s(meta, "game", _gid)
-        forge lang = "xx"
-        if (_kika) { lang = "pt-BR" }
-        json.put_s(meta, "lang", lang)
-        json.put_s(meta, "name", _name)
-        json.put_s(meta, "author", "")
-        json.put_s(meta, "version", "")
-        json.put_s(meta, "base", "own")
-        json.put_i(meta, "scripts_count", _nscr)
-        json.put_i(meta, "images_count", _nimg)
-        json.put(p, "meta", meta)
-        json.put_s(p, "scripts", "scripts")
-        json.put_s(p, "images_dir", "images")
-        json.put(p, "strings", json.obj())
-        if (_nvid > 0) { json.put_s(p, "videos", "snd") }
-        json.put_i(meta, "videos_count", _nvid)
-        json.save(_pdir + "/patch.json", p, "  ")
-        bx.remove_tree(_tmp)
-        done_id = _pid
-        busy = false
-        pct = 100
-        oal.set_animating(false)
-        tm._log("patch: " + _name + " scripts=" + tx.num(_nscr) + " imagens=" + tx.num(_nimg))
-        return true
+        forge p = json.obj();
+        forge meta = json.obj();
+        json.put_s(meta, "game", _gid);
+        forge lang = "xx";
+        if (_kika) { lang = "pt-BR"; }
+        json.put_s(meta, "lang", lang);
+        json.put_s(meta, "name", _name);
+        json.put_s(meta, "author", "");
+        json.put_s(meta, "version", "");
+        json.put_s(meta, "base", "own");
+        json.put_i(meta, "scripts_count", _nscr);
+        json.put_i(meta, "images_count", _nimg);
+        json.put(p, "meta", meta);
+        json.put_s(p, "scripts", "scripts");
+        json.put_s(p, "images_dir", "images");
+        json.put(p, "strings", json.obj());
+        if (_nvid > 0) { json.put_s(p, "videos", "snd"); }
+        json.put_i(meta, "videos_count", _nvid);
+        json.save(_pdir + "/patch.json", p, "  ");
+        bx.remove_tree(_tmp);
+        done_id = _pid;
+        busy = false;
+        pct = 100;
+        oal.set_animating(false);
+        tm._log("patch: " + _name + " scripts=" + tx.num(_nscr) + " imagens=" + tx.num(_nimg));
+        return true;
     }
 }

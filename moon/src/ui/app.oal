@@ -3,7 +3,7 @@
 use "app.ofs"
 
 app "M.O.O.N" "com.fixedseat.moon"
-  version "0.4.1"
+  version "0.5.0"
   icon "../../android/moon_icon.png"
   assets "../../android/assets"
   orientation any

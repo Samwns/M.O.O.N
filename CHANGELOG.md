@@ -2,6 +2,17 @@
 
 Mudanças relevantes de cada versão. Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.0] - 2026-11-30
+
+### Alterado
+- **Compilado com o OFS 3.0:** o APK sai do compilador, do runtime e da stdlib da 3.0 (`ofs/dist` do repositório do OFS, o mesmo commit). Do lado do Android, as declarações do sistema (`ALooper`, `AChoreographer`, `AAudio`, `__android_log_write`, `memcpy`/`strdup` etc.) vêm dos cabeçalhos do NDK pelo xenolith, em vez de escritas à mão; o código gerado faz o mesmo.
+- **Fontes no padrão `;`** da 3.0 (fim de instrução com `;`).
+- **`build.sh`:** usa o `ofscc` do próprio repositório do OFS (`ofs/dist`) em vez de compilar o compilador com o `ofs` instalado no sistema (que pode ser de outra versão); `MOON_OFSCC_FONTE=1` volta ao modo antigo. O build de desktop também usa o launcher do repositório.
+
+### Corrigido (no OFS 3.0, com efeito no app)
+- `process.args()` perdia o último argumento no kernel do moto g(8) (o `/proc/self/cmdline` dele não termina em `\0`).
+- `ofs_array_pop` de um campo (`ofs_array_pop(p.itens)`) devolvia o endereço em vez do valor.
+
 ## [0.4.1] - 2026-11-28
 
 ### Alterado
